@@ -3137,10 +3137,127 @@ release 又把 `Log.w` 优化掉了，所以日志里看不到「凭据解密失
 代码路径与产物都正常，但「弹窗→进度条→安装器」这条视觉链路**需要在真机上过一遍**。
 
 ---
-## 3. 构建结果（截至 1.9.14）
+## 2.44 版本 1.9.15：教务登录态误判修正（2026-12-01）
+
+### 一、缺陷
+
+1.9.14 装机后逐页走查，两个页面的空态文案与事实不符（都只登录了**移动平台**，从未登录教务）：
+
+| 页面 | 实际显示 | 事实 |
+|---|---|---|
+| 成绩 | 「教务已登录，正在自动导出成绩…若没出来，点下面重新同步。」+ 按钮「重新从教务同步」 | 教务从未登录 |
+| 考试 | 「上次登录已过期，重新登录后会从教务拉取考试安排。」+ 按钮「登录统一身份认证」 | 教务从未登录过，谈不上「过期」 |
+
+### 二、根因
+
+两处都拿 `Identity.isReal(activity)` 当「教务已登录」的证据：
+
+```java
+// GradesPage.java（1.9.14）
+boolean loggedIn = Identity.isReal(activity) || JwxtClient.hasSession();
+// ExamPage.java（1.9.14）
+boolean everLoggedIn = loggedIn || Identity.isReal(activity);
+```
+
+而 `Identity.isReal()` 的语义是「学校返回过姓名」，`Identity.of()` 的两个来源里
+**移动平台**也满足（`ApiConfig.hasSession() && userName 非空`）。
+所以只要用移动平台登录过，两个页面就会说「教务已登录」。
+
+这不是措辞问题：按钮点击行为也跟着走错分支——用户点「重新从教务同步」会去调一个
+没有 Cookie 的 `syncNow()`，而不是引导他去登录。
+
+### 三、修法
+
+**不新增状态**，改成按已有的「身份来源」判定。`Identity.Profile` 本来就带 `source`
+（`教务系统` / `移动平台`），只是此前没人用它判登录态。
+
+新增纯逻辑类 `data/JwxtLoginPolicy.java`（零 Android 依赖，可 JVM 单测）：
+
+```java
+public static final String SOURCE_JWXT = "教务系统";
+public static final String SOURCE_API  = "移动平台";
+
+/** 来源是否等于教务系统；null / 空串 / 移动平台都算否。 */
+public static boolean fromJwxt(String source)
+
+/** 登录过教务：当前 Cookie 可用，或身份本来就来自教务。 */
+public static boolean everLoggedIn(boolean jwxtSession, String source)
+
+/** 空态该说哪句：当前可访问 / 过期 / 从未登录。 */
+public static String emptyCaption(boolean, String, String loggedIn, String expired, String never)
+```
+
+`Identity.SOURCE_JWXT` / `SOURCE_API` 改为引用同一份常量，避免两处字符串漂移；
+`Identity.isFromJwxt()` 委托给 `JwxtLoginPolicy.fromJwxt()`。
+
+三态区分（别合并）：
+
+```text
+Cookie 在                    → 「教务已登录，…」        （当前可访问）
+Cookie 没了 + 来源=教务系统   → 「上次登录已过期，…」    （登录过，会话失效）
+其余（含来源=移动平台）       → 「还没有从教务同步过…」  （从未登录过教务）
+```
+
+### 四、验证
+
+单测从 100 → **106 项全过**，新增 `JwxtLoginPolicyTest` 6 项，把误判钉死：
+
+```text
+mobileSourceIsNotJwxt                 移动平台 / null / 空串 / 带空白 都不算教务
+jwxtSourceIsRecognised                含首尾空白仍识别
+onlyMobilePlatformNeverSaysJwxtLoggedIn  ← 关键回归：Cookie=false + 来源=移动平台 必须落到 never
+expiredSessionSaysExpired             Cookie 没了但来源=教务 → expired
+liveCookieWinsOverSource              Cookie 在时压过来源
+nothingLoggedInAtAll                  两者都空 → never
+```
+
+模拟器实测（MuMu 实例 0，`900x1600 @ 320`）：
+
+| 项 | 1.9.14 | 1.9.15 |
+|---|---|---|
+| 成绩页空态 | 教务已登录，正在自动导出成绩… | **还没有从教务同步过成绩。用统一身份认证登录一次后会自动导出，无需再手动操作。** |
+| 成绩页按钮 | 重新从教务同步 | **用统一身份认证登录教务** |
+| 考试页空态 | 上次登录已过期，重新登录后会从教务拉取考试安排。 | **考试数据来自学校教务系统，需要用统一身份认证登录后才会显示。** |
+| 考试页按钮 | 登录统一身份认证 | 登录统一身份认证（与文案一致） |
+
+### 五、顺带验证到的（1.9.14 遗留项）
+
+1.9.14 交接时「未做真机 UI 验证」，本轮补上：
+
+```text
+版本      1.9.13(44) → 1.9.14(45) → 1.9.15(46)，全程 -r 覆盖，firstInstallTime 保持 2026-11-30 15:50:12
+五页      首页 / 课表 / 考试 / 成绩 / 我的 全部正常
+首页      晚上好，某同学 · 物理与信息工程学院 · 已登录（移动平台）；今日 2 节；2026-2027 秋季 · 第 14 周
+课表      来源「移动平台 · 12-01 00:03 · 21 门」；第 14 周（本周）；7 列不横滚；节次 1—9 时间轴正确
+成绩      0/0 门空态，无演示数据（数据真实性铁律守住）
+登录门禁  清掉 api_config/remote_cache/zt_campus_local 后启动 → 直接落 LoginActivity（不是 MainActivity）
+签名      apksigner verify -v：v2=true v3=true v1=false，1 个签名者
+清单      dex bc9bc9ce… == 清单 sha256-0 bc9bc9ce…（release.ps1 第 5 步复核通过）
+dex       未配 updateOwner 时 github.com 出现 0 次（R8 删死代码，与 §2.43 一致）
+```
+
+### 六、本轮踩坑
+
+**adb 全链路 offline 时不用卡住。** `MuMuManager.exe sh -v 0 -c "…"` 是独立的 root shell
+（`uid=0`），装包用 `MuMuManager.exe control -v 0 app install --apk 路径`，
+截图/输入/看视图全走同一条 sh。本轮全程没靠 adb 完成验证。
+试过但**无效**的：kill/restart adb server、换端口 5038/5039、换 MuMu 自带 adb、
+手动写 `/data/misc/adb/adb_keys` 并重启 adbd（guest 侧确实生效，但 MuMu 的端口转发层仍不握手）。
+
+**LoginActivity 截图是纯黑，不是 bug。** 窗口 attrs 带 `FLAG_SECURE`（密码页防截屏），
+`screencap` 只能拿到约 12KB 纯黑图。验证登录页改用 `dumpsys activity top` 看层级
+（能确认 2 个 EditText + CheckBox + 按钮 + 协议两行）。这条要写进踩坑清单，避免下轮误判成渲染坏了。
+
+---
+
+## 3. 构建结果（截至 1.9.15）
 
 | 项 | 结果 |
 |---|---|
+| `release.ps1`（1.9.15） | 完成；APK 版本 46 / 1.9.15；清单复核 dex `bc9bc9ce…` == 清单 `sha256-0` |
+| 签名包（1.9.15） | `artifacts/ZTCampus-1.9.15.apk` 853,948 B；`-debug.apk` 984,746 B；SHA-256 release `520EAFA7…9D77` / debug `5748FF56…530D`；v2=v3=true v1=false |
+| 免 Gradle 单元测试（1.9.15） | `tools/selftest/run.ps1` → `OK (106 tests)`（新增 `JwxtLoginPolicyTest` 6 项） |
+| 覆盖安装（1.9.15） | 1.9.13(44) → 1.9.14(45) → 1.9.15(46)，均 `-r` 覆盖，`firstInstallTime` 保持 `2026-11-30 15:50:12` |
 | `gradlew :app:assembleDebug :app:assembleRelease`（1.9.10） | BUILD SUCCESSFUL in 29s（21 executed / 55 up-to-date） |
 | 签名包（1.9.10） | `artifacts/ZTCampus-1.9.10.apk` 850,409 B；`-debug.apk` 1,357,890 B；SHA-256 release `00B0965B…F393C2` / debug `8D4B4729…3D515`；v2=v3=true v1=false |
 | 签名包（1.8.8） | `artifacts/ZTCampus-1.8.8.apk` 105,297 B；`-debug.apk` 240,830 B；SHA-256 release `27186DCA…293E44` / debug `C9AAFA0A…67D3A17`；v2=v3=true v1=false |

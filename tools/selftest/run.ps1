@@ -1,4 +1,4 @@
-﻿# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
+# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\selftest\run.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -25,6 +25,7 @@ $sources = @(
     (Join-Path $src "NewsBucketPolicy.java"),
     (Join-Path $src "TermPolicy.java"),
     (Join-Path $src "GradeFilterPolicy.java"),
+    (Join-Path $src "JwxtLoginPolicy.java"),
     (Join-Path $src "SecretMask.java"),
     (Join-Path (Split-Path -Parent $src) "security\SecureStrings.java"),
     (Join-Path (Split-Path -Parent $src) "security\DexDigest.java"),
@@ -36,6 +37,7 @@ $sources = @(
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\NewsBucketPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TermPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\GradeFilterPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\JwxtLoginPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TimesTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SecretMaskTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\RedirectPolicyTest.java"),
@@ -48,5 +50,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
 exit $LASTEXITCODE

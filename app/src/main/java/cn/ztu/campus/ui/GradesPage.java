@@ -338,9 +338,11 @@ public class GradesPage implements Page {
             return card;
         }
         card.addView(Ui.bold(activity, "尚未同步成绩", 14, Ui.ACCENT));
-        // Cookie 会随重启失效，但已落盘的姓名说明「登录过一次」，措辞按身份走更准。
-        boolean loggedIn = cn.ztu.campus.data.Identity.isReal(activity)
-                || cn.ztu.campus.net.JwxtClient.hasSession();
+        // Cookie 会随重启失效，但已落盘的「教务来源」身份说明登录过一次，措辞按它走更准。
+        // 别用 Identity.isReal —— 移动平台登录后它同样为 true，会把「没登录过教务」说成「教务已登录」（1.9.15 修）。
+        boolean loggedIn = cn.ztu.campus.data.JwxtLoginPolicy.everLoggedIn(
+                cn.ztu.campus.net.JwxtClient.hasSession(),
+                cn.ztu.campus.data.Identity.of(activity).source);
         if (loggedIn) {
             card.addView(Ui.caption(activity, "教务已登录，正在自动导出成绩…若没出来，点下面重新同步。"));
         } else {

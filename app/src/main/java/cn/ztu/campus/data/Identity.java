@@ -25,8 +25,8 @@ public final class Identity {
     static final String PREFS = "remote_cache";
     static final String KEY = "schoolIdentity";
 
-    public static final String SOURCE_JWXT = "教务系统";
-    public static final String SOURCE_API = "移动平台";
+    public static final String SOURCE_JWXT = JwxtLoginPolicy.SOURCE_JWXT;
+    public static final String SOURCE_API = JwxtLoginPolicy.SOURCE_API;
 
     private Identity() {
     }
@@ -110,6 +110,18 @@ public final class Identity {
     /** 是否已经拿到学校返回的真实身份（不是本机填写，也不是默认值）。 */
     public static boolean isReal(Context context) {
         return of(context).hasName();
+    }
+
+    /**
+     * 身份是否来自教务系统（而不是移动平台）。
+     *
+     * <p>成绩与考试只可能来自教务，所以「教务是否登录过」必须按来源判定；
+     * 只判 {@link #isReal} 会把移动平台登录误认成教务已登录，页面就会挂出
+     * 「教务已登录/上次登录已过期」这类与事实不符的说明。</p>
+     */
+    public static boolean isFromJwxt(Context context) {
+        Profile profile = of(context);
+        return profile.hasName() && JwxtLoginPolicy.fromJwxt(profile.source);
     }
 
     public static String name(Context context) {

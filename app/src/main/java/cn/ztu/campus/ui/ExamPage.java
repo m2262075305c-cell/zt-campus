@@ -192,10 +192,12 @@ public class ExamPage implements Page {
     }
 
     private View emptyState() {
-        // 用「教务 Cookie 是否可用」判断登录状态，而不是只看落盘身份：
-        // 身份可能是上次登录留下的，Cookie 却已随重启失效。
+        // 考试只来自教务：当前登录态看 Cookie（会随重启失效），历史登录看「身份是否来自教务」。
+        // 别用 Identity.isReal —— 移动平台登录后它同样为 true，会把「没登录过教务」说成
+        // 「上次登录已过期」（1.9.15 修）。
         boolean loggedIn = cn.ztu.campus.net.JwxtClient.hasSession();
-        boolean everLoggedIn = loggedIn || cn.ztu.campus.data.Identity.isReal(activity);
+        String identitySource = cn.ztu.campus.data.Identity.of(activity).source;
+        boolean everJwxt = cn.ztu.campus.data.JwxtLoginPolicy.everLoggedIn(loggedIn, identitySource);
         LinearLayout card = Ui.card(activity);
         TextView title = Ui.bold(activity, "暂无考试安排", 16, Ui.TEXT);
         title.setGravity(Gravity.CENTER);
@@ -203,9 +205,9 @@ public class ExamPage implements Page {
         card.addView(title);
         TextView desc = Ui.text(activity, loggedIn
                 ? "教务已登录，但学校接口暂未返回考试安排（通常考前几周才会公布）。"
-                : (everLoggedIn
+                : (everJwxt
                 ? "上次登录已过期，重新登录后会从教务拉取考试安排。"
-                : "考试数据来自学校教务系统，登录并同步后才会显示。"), 13, Ui.MUTED);
+                : "考试数据来自学校教务系统，需要用统一身份认证登录后才会显示。"), 13, Ui.MUTED);
         desc.setGravity(Gravity.CENTER);
         desc.setPadding(0, 0, 0, Ui.dp(activity, 12));
         card.addView(desc);
