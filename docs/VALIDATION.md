@@ -3250,10 +3250,111 @@ dex       未配 updateOwner 时 github.com 出现 0 次（R8 删死代码，与
 
 ---
 
-## 3. 构建结果（截至 1.9.15）
+## 2.45 版本 1.9.16：空态不伪装成「0 分学期」，按钮按状态出词（2026-12-01）
+
+### 一、缺陷
+
+1.9.15 修完登录态文案后，成绩页空态变成这样：
+
+```text
+[深绿卡片]  本学期学业概览
+            0.0            0.00           0.0
+            加权平均分      平均绩点 GPA    修读学分
+[灰字]      2026-2027学年 秋季学期 · 已通过 0/0 门
+[白卡]      尚未同步成绩 / 还没有从教务同步过成绩…
+[白卡]      这个学期还没有成绩记录。
+```
+
+页面下半部分老老实实写了三遍「暂无」，只有最显眼的深绿卡片在报 `0.0 / 0.00 / 0.0`。
+新用户第一眼会读成「这学期考了 0 分」，而不是「没数据」。
+这与 HANDOFF 硬约束第 12 条（未登录/无数据时一律空态，绝不填充示例数据冒充真实）
+在精神上是冲突的——0.0 并不是示例数据，但它是一个**凭空捏造的统计结果**。
+
+同类问题还有两个：
+
+1. **全等级制学期**：优/良/合格不折算分数，加权平均分算不出来，原来也显示 `0.0`。
+2. **按钮写死**：`GradesPage.emptyState()` 和 `SchedulePage.emptyState()` 的按钮永远是
+   「登录统一身份认证」，哪怕描述部分已经按状态分了岔。
+
+### 二、修法
+
+新增纯逻辑类 `data/GradeSummaryPolicy.java`（零 Android 依赖），把三件事分开判：
+
+```java
+public static final String PLACEHOLDER = "—";        // 全角破折号，不带任何数字
+
+hasRecords(int total)                                 // 该学期有没有成绩记录
+computable(int denominator)                           // 指标能不能算（分母非 0）
+metric(boolean computable, String text)               // 不能算就显示 —，绝不报 0
+title(boolean hasRecords)                             // 学业概览 / 本学期暂无成绩
+caption(int total, int numeric)                       // 为什么没有平均分
+passCaption(label, passed, total, numeric)            // 没记录时不拼「已通过 0/0 门」
+```
+
+**关键区分：没有记录 ≠ 数值为 0 ≠ 指标不适用。** 三者都不是「0 分」，但原因不同，
+所以文案也必须不同：
+
+| 状态 | 标题 | 指标行 | 说明 |
+|---|---|---|---|
+| 无记录 | 本学期暂无成绩 | **整行不渲染** | 这个学期还没有成绩记录，暂不计算加权平均分与 GPA。 |
+| 有数值成绩 | 本学期学业概览 | 正常数值 | （不显示，省一行） |
+| 全等级制 | 本学期学业概览 | 加权平均分 `—`，GPA/学分正常 | 本学期课程均为等级制成绩（优/良/合格），不折算为分数，因此没有加权平均分。 |
+
+按钮同步改成按 `JwxtLoginPolicy.everLoggedIn()` 出词。课表页那个「重新从教务同步」
+走的是 `MainActivity.forceSync(null)`（内部按 `JwxtClient.hasSession()` 选教务/移动平台分支），
+不是另起一条路。
+
+### 三、验证
+
+单测 106 → **112 项全过**，新增 `GradeSummaryPolicyTest` 6 项：
+
+```text
+noRecordsIsNotZero                    没记录时标题不是「学业概览」
+withRecordsUsesOverviewTitle          有记录时标题恢复、且有数值成绩时不加说明
+allGradeOnlySemesterExplainsMissingAverage  全等级制必须解释为什么没有平均分
+computableMetricPassesThrough         可计算时数值原样透传（87.5 / 3.42）
+placeholderIsNotNumericText           占位符不得含任何数字
+passCaptionHidesZeroOverZero          没记录时不出现「已通过 0/0 门」
+```
+
+模拟器实测三种状态（为了让「有数据」路径真的跑到，临时往 `remote_cache.xml` 注入合成成绩，
+**验证完已从 `/sdcard/prefs_bak2` 完整还原**，当前设备上是真实数据）：
+
+| 场景 | 结果 |
+|---|---|
+| 无记录（真实状态） | 卡片「本学期暂无成绩」+ 说明；**三个 0.0 全部消失**；标题下只剩「2026-2027学年 秋季学期」，「已通过 0/0 门」不见了 |
+| 3 门有数值成绩 | 88.0 / 3.96 / 9.0、学分绩合计 35.60、「已通过 3/3 门 · 1 门等级制」、成绩分布 1/1/0/0/0 全部正常 |
+| 2 门全等级制 | 加权平均分显示 `—`，GPA 3.00、学分 3.0、学分绩合计 9.00 照常；说明行给出「均为等级制不折算」 |
+
+```text
+构建      release.ps1 完成；dex c33a3d03… == 清单 sha256-0
+签名包    artifacts/ZTCampus-1.9.16.apk 854,291 B；-debug.apk 1,081,853 B
+覆盖安装  1.9.15(46) → 1.9.16(47)，firstInstallTime 仍 2026-11-30 15:50:12
+```
+
+### 四、本轮踩坑
+
+**改配置型 prefs 验证数据分支，别用 shell 手工拼。** `MuMuManager sh -c` 的引号要穿过
+PowerShell 和 sh 两层转义，`grep 'name="grades"'`、`awk -v g="…"` 都被打坏过，
+表现是「明明写进去了却 grep 不到」，白排查了三四轮。
+
+可靠通道是：主机侧 Node 读原 XML → 拼好 → base64 → 分块 `echo -n '…' >> file` → guest 侧
+`base64 -d`。改完必须 `chown u0_a53:u0_a53` + `chmod 660`，否则 SharedPreferences 直接读不到。
+
+**只在空态截图不算验证。** 这次动的是概览卡渲染，空态对不代表有数据时还对
+（`hasRecords` 分支写错就会让正常学期也显示占位符）。必须造出「有数值」和「全等级制」
+两种数据各跑一遍，才算把这条改动验证完。
+
+---
+
+## 3. 构建结果（截至 1.9.16）
 
 | 项 | 结果 |
 |---|---|
+| `release.ps1`（1.9.16） | 完成；APK 版本 47 / 1.9.16；清单复核 dex `c33a3d03…` == 清单 `sha256-0` |
+| 签名包（1.9.16） | `artifacts/ZTCampus-1.9.16.apk` 854,291 B；`-debug.apk` 1,081,853 B；SHA-256 release `1F647E6E…86AEC` / debug `3542F48B…712E69`；v2=v3=true v1=false |
+| 免 Gradle 单元测试（1.9.16） | `tools/selftest/run.ps1` → `OK (112 tests)`（新增 `GradeSummaryPolicyTest` 6 项） |
+| 三态 UI 验证（1.9.16） | 无记录 / 有数值 / 全等级制 三种数据各跑一遍，均符合预期 |
 | `release.ps1`（1.9.15） | 完成；APK 版本 46 / 1.9.15；清单复核 dex `bc9bc9ce…` == 清单 `sha256-0` |
 | 签名包（1.9.15） | `artifacts/ZTCampus-1.9.15.apk` 853,948 B；`-debug.apk` 984,746 B；SHA-256 release `520EAFA7…9D77` / debug `5748FF56…530D`；v2=v3=true v1=false |
 | 免 Gradle 单元测试（1.9.15） | `tools/selftest/run.ps1` → `OK (106 tests)`（新增 `JwxtLoginPolicyTest` 6 项） |

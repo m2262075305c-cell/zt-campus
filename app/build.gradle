@@ -10,8 +10,8 @@ android {
         applicationId 'cn.ztu.campus'
         minSdk 26
         targetSdk 35
-        versionCode 46
-        versionName '1.9.15'
+        versionCode 47
+        versionName '1.9.16'
         // 更新检查的仓库坐标。来源优先级：命令行 -PupdateOwner=xxx → local.properties。
         // 都没有时用占位符，此时更新检查整体禁用（不请求任何网络）。
         // local.properties 已在 .gitignore，不会把你的坐标提交出去。

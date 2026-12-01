@@ -466,18 +466,28 @@ public class SchedulePage implements Page {
         box.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24), Ui.dp(activity, 24), Ui.dp(activity, 24));
         box.setBackground(Ui.round(activity, Ui.SURFACE, 14));
         boolean hasSemester = !TextUtils.isEmpty(repository.currentSemesterKey());
+        // 已登录过教务却仍没有课表时，按钮该是「重新同步」而不是「登录」（1.9.16 修）。
+        boolean jwxtLoggedIn = cn.ztu.campus.data.JwxtLoginPolicy.everLoggedIn(
+                cn.ztu.campus.net.JwxtClient.hasSession(),
+                cn.ztu.campus.data.Identity.of(activity).source);
         box.addView(Ui.bold(activity, hasSemester ? "该学期暂无课表" : "尚未同步课表", 16, Ui.TEXT));
         box.addView(Ui.space(activity, 8));
         TextView hint = Ui.text(activity, hasSemester
                 ? "教务这个学期返回 0 门课：可能是未选课、未开放，或该学期还没上。点上方学期胶囊可切回有课表的学期。"
-                : "课表来自学校教务系统。登录统一身份认证后会自动同步，也可以先手动添加课程。",
+                : (jwxtLoggedIn
+                ? "教务已登录，但还没取到课表。点下面重新同步一次，也可以先手动添加课程。"
+                : "课表来自学校教务系统。登录统一身份认证后会自动同步，也可以先手动添加课程。"),
                 13, Ui.MUTED);
         hint.setGravity(Gravity.CENTER);
         box.addView(hint);
         if (!hasSemester) {
-            TextView login = Ui.button(activity, "登录统一身份认证");
-            login.setOnClickListener(v -> activity.startActivity(
-                    new android.content.Intent(activity, CasLoginActivity.class)));
+            TextView login = Ui.button(activity, jwxtLoggedIn ? "重新从教务同步" : "登录统一身份认证");
+            login.setOnClickListener(v -> {
+                // 已登录教务却空课表 → 直接重同步（forceSync 会走教务分支）；
+                // 没登录过 → 引导去统一身份认证（密码只在学校的页面上输入）。
+                if (jwxtLoggedIn) activity.forceSync(null);
+                else activity.startActivity(new android.content.Intent(activity, CasLoginActivity.class));
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, Ui.dp(activity, 14), 0, 0);

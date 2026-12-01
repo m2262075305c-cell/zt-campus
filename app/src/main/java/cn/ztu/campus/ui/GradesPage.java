@@ -259,10 +259,10 @@ public class GradesPage implements Page {
         LinearLayout list = Ui.linear(activity, true);
         list.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 20));
         scroll.addView(list);
-        list.addView(summary(average, gpa, totalCredits, creditPointTotal, anyRealCreditPoint));
-        TextView term = Ui.caption(activity, repository.semesterLabel(semester)
-                + " · 已通过 " + passed + "/" + grades.size() + " 门"
-                + (numeric < grades.size() ? " · " + (grades.size() - numeric) + " 门等级制" : ""));
+        list.addView(summary(average, gpa, totalCredits, creditPointTotal, anyRealCreditPoint,
+                grades.size(), numeric, scoreCredits > 0, pointCredits > 0));
+        TextView term = Ui.caption(activity, cn.ztu.campus.data.GradeSummaryPolicy.passCaption(
+                repository.semesterLabel(semester), passed, grades.size(), numeric));
         term.setGravity(Gravity.CENTER);
         term.setPadding(0, Ui.dp(activity, 10), 0, 0);
         list.addView(term);
@@ -305,16 +305,23 @@ public class GradesPage implements Page {
     }
 
     private View emptyState() {
+        // 这里一个学期都没有，说明还没从教务同步过。但「登录」和「重新同步」是两件事，
+        // 已经登录过教务（Cookie 在或登录过）时不该再叫用户登录一次（1.9.16 修）。
+        boolean loggedIn = cn.ztu.campus.data.JwxtLoginPolicy.everLoggedIn(
+                cn.ztu.campus.net.JwxtClient.hasSession(),
+                cn.ztu.campus.data.Identity.of(activity).source);
         LinearLayout card = Ui.card(activity);
         TextView title = Ui.bold(activity, "暂无成绩数据", 16, Ui.TEXT);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 4));
         card.addView(title);
-        TextView desc = Ui.text(activity, "成绩只来自学校教务系统。登录统一身份认证后会自动导出，不用手动操作。", 13, Ui.MUTED);
+        TextView desc = Ui.text(activity, loggedIn
+                ? "教务已登录，但还没取到任何学期成绩。点下面重新同步一次。"
+                : "成绩只来自学校教务系统。登录统一身份认证后会自动导出，不用手动操作。", 13, Ui.MUTED);
         desc.setGravity(Gravity.CENTER);
         desc.setPadding(0, 0, 0, Ui.dp(activity, 12));
         card.addView(desc);
-        TextView login = Ui.button(activity, "登录统一身份认证");
+        TextView login = Ui.button(activity, loggedIn ? "重新从教务同步" : "登录统一身份认证");
         login.setOnClickListener(v -> loginJwxt());
         card.addView(login);
         card.addView(Ui.caption(activity, "密码只输入在学校自己的认证页面上，本 App 不读取、不保存。"));
@@ -373,21 +380,35 @@ public class GradesPage implements Page {
      * 概览卡：加权平均分 / 平均绩点 / 修读学分 / 学分绩合计。
      * 学分绩合计是教务的 xfjd 累加（= 绩点×学分），没下发时用绩点×学分算出来并标注。
      */
-    private View summary(double average, double gpa, double credits, double creditPoint, boolean realCreditPoint) {
+    private View summary(double average, double gpa, double credits, double creditPoint, boolean realCreditPoint,
+                         int total, int numeric, boolean hasScoreBase, boolean hasPointBase) {
+        boolean hasRecords = cn.ztu.campus.data.GradeSummaryPolicy.hasRecords(total);
         LinearLayout card = Ui.linear(activity, true);
         card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 18), Ui.dp(activity, 20), Ui.dp(activity, 18));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
         bg.setCornerRadius(Ui.dp(activity, 20));
         card.setBackground(bg);
-        card.addView(Ui.text(activity, "本学期学业概览", 13, Ui.withAlpha(Ui.WHITE, 200)));
-        LinearLayout row = Ui.linear(activity, false);
-        row.setPadding(0, Ui.dp(activity, 12), 0, 0);
-        row.addView(metric(String.format(Locale.CHINA, "%.1f", average), "加权平均分"));
-        row.addView(metric(String.format(Locale.CHINA, "%.2f", gpa), "平均绩点 GPA"));
-        row.addView(metric(String.format(Locale.CHINA, "%.1f", credits), "修读学分"));
-        card.addView(row);
-        if (creditPoint > 0) {
+        card.addView(Ui.text(activity, cn.ztu.campus.data.GradeSummaryPolicy.title(hasRecords),
+                13, Ui.withAlpha(Ui.WHITE, 200)));
+        // 没有记录时整行指标不渲染：显示 0.0 会被读成「考了 0 分」，那是编造数据。
+        if (hasRecords) {
+            LinearLayout row = Ui.linear(activity, false);
+            row.setPadding(0, Ui.dp(activity, 12), 0, 0);
+            row.addView(metric(cn.ztu.campus.data.GradeSummaryPolicy.metric(hasScoreBase,
+                    String.format(Locale.CHINA, "%.1f", average)), "加权平均分"));
+            row.addView(metric(cn.ztu.campus.data.GradeSummaryPolicy.metric(hasPointBase,
+                    String.format(Locale.CHINA, "%.2f", gpa)), "平均绩点 GPA"));
+            row.addView(metric(String.format(Locale.CHINA, "%.1f", credits), "修读学分"));
+            card.addView(row);
+        }
+        String summaryCaption = cn.ztu.campus.data.GradeSummaryPolicy.caption(total, numeric);
+        if (!summaryCaption.isEmpty()) {
+            TextView hint = Ui.text(activity, summaryCaption, 12, Ui.withAlpha(Ui.WHITE, 190));
+            hint.setPadding(0, Ui.dp(activity, 10), 0, 0);
+            card.addView(hint);
+        }
+        if (hasRecords && creditPoint > 0) {
             LinearLayout second = Ui.linear(activity, false);
             second.setPadding(0, Ui.dp(activity, 12), 0, 0);
             second.addView(metric(String.format(Locale.CHINA, "%.2f", creditPoint),
