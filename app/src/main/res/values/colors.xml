@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="campus_primary">#156B78</color>
+    <color name="campus_primary_dark">#0E4E59</color>
+    <color name="campus_bg">#F5F7FA</color>
+    <color name="campus_surface">#FFFFFF</color>
+    <color name="campus_text">#1B2A2F</color>
+    <color name="campus_muted">#6B7B83</color>
+    <color name="campus_border">#E3E9ED</color>
+    <color name="ic_launcher_background">#156B78</color>
+</resources>

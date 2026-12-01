@@ -1,0 +1,50 @@
+# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\selftest\run.ps1
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$jdk  = Join-Path $root ".tools\jdk17\jdk-17.0.21.1+2\bin"
+$java  = Join-Path (Split-Path -Parent $jdk) "bin\java.exe"
+$java  = Join-Path $jdk "java.exe"
+$javac = Join-Path $jdk "javac.exe"
+
+$libs = Join-Path $root "tools\selftest\libs"
+$cp = @((Join-Path $libs "junit-4.13.2.jar"), (Join-Path $libs "hamcrest-core-1.3.jar")) -join ";"
+
+$src = Join-Path $root "app\src\main\java\cn\ztu\campus\data"
+$out = Join-Path $root ".tmp\selftest-classes"
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+$sources = @(
+    (Join-Path $src "Models.java"),
+    (Join-Path $src "Times.java"),
+    (Join-Path $src "CourseConflict.java"),
+    (Join-Path $src "IcsFolder.java"),
+    (Join-Path $src "StableId.java"),
+    (Join-Path $src "SheetLayout.java"),
+    (Join-Path $src "NewsBucketPolicy.java"),
+    (Join-Path $src "TermPolicy.java"),
+    (Join-Path $src "GradeFilterPolicy.java"),
+    (Join-Path $src "SecretMask.java"),
+    (Join-Path (Split-Path -Parent $src) "security\SecureStrings.java"),
+    (Join-Path (Split-Path -Parent $src) "security\DexDigest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\ModelsTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\CourseConflictTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\IcsFolderTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SheetLayoutTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\NewsBucketPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TermPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\GradeFilterPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TimesTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SecretMaskTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\RedirectPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SchoolHostPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\security\SecureStringsTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\security\DexDigestTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\security\ReleaseManifestLogicTest.java")
+)
+& $javac -encoding UTF-8 -cp $cp -d $out $sources
+if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
+
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest
+exit $LASTEXITCODE

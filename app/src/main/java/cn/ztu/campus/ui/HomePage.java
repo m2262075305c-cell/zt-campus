@@ -1,0 +1,478 @@
+package cn.ztu.campus.ui;
+
+import android.app.AlertDialog;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.AdapterView;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+import cn.ztu.campus.MainActivity;
+import cn.ztu.campus.data.Identity;
+import cn.ztu.campus.data.LocalStore;
+import cn.ztu.campus.data.Models;
+import cn.ztu.campus.data.NewsSource;
+import cn.ztu.campus.data.Repository;
+
+/**
+ * 首页：今日课程、服务入口与校园快讯。
+ *
+ * 全部内容来自真实登录后的学校数据：姓名、班级、学号由 {@link Identity} 提供，
+ * 课表来自教务/移动平台缓存，快讯来自学校资讯接口。未登录时只显示登录引导，
+ * 不出现任何虚构的课程、通知或统计。
+ */
+public class HomePage implements Page {
+    private final MainActivity activity;
+    private final Repository repository;
+    private final LocalStore store;
+    private final NewsSource newsSource;
+    private FrameLayout root;
+    private RefreshLayout refresh;
+
+    public HomePage(MainActivity activity, Repository repository) {
+        this.activity = activity;
+        this.repository = repository;
+        this.store = new LocalStore(activity);
+        this.newsSource = new NewsSource(activity);
+    }
+
+    @Override
+    public View view() {
+        if (root == null) root = new FrameLayout(activity);
+        return root;
+    }
+
+    @Override
+    public void onShow() {
+        // 1.8.6 及以前的全局 news 桶只在这里迁移一次到默认 tab，之后展示一律按 tab 取。
+        newsSource.migrateLegacyOnce();
+        root.removeAllViews();
+        refresh = new RefreshLayout(activity);
+        refresh.setContent(build());
+        refresh.setOnRefresh(() -> activity.forceSync(this::finishRefresh));
+        root.addView(refresh, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** 同步结束收起提示条（页面重建后新布局本来就是收起状态，这里只做兜底）。 */
+    private void finishRefresh() {
+        if (refresh != null) refresh.finishRefresh();
+    }
+
+    private View build() {
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        LinearLayout main = Ui.linear(activity, true);
+        main.setPadding(0, 0, 0, Ui.dp(activity, 22));
+        scroll.addView(main);
+
+        main.addView(buildHeader());
+
+        Identity.Profile profile = Identity.of(activity);
+        boolean loggedIn = profile.hasName();
+        // 周次没拿到（教务未下发校历）时不猜今日课程，避免把第 1 周的课当成今天。
+        boolean weekKnown = repository.weekKnown();
+
+        List<Models.Course> today = weekKnown ? repository.todayCourses(activity) : new java.util.ArrayList<>();
+        LinearLayout summary = Ui.card(activity);
+        LinearLayout top = Ui.linear(activity, false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.bold(activity, "今日课程", 17, Ui.TEXT), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.addView(Ui.pill(activity, !loggedIn ? "未登录" : weekKnown ? today.size() + " 节" : "未同步周次",
+                Ui.withAlpha(Ui.PRIMARY, 22), Ui.PRIMARY));
+        summary.addView(top);
+        summary.addView(Ui.caption(activity, semesterLine()));
+        summary.addView(Ui.space(activity, 8));
+        if (!loggedIn) {
+            summary.addView(hint("登录后自动获取姓名、班级、学号与课表", "登录并同步", this::openLogin));
+        } else if (!weekKnown) {
+            summary.addView(hint("教务还没返回校历（学期开始日期），无法确定今天属于第几周，"
+                    + "因此不猜今日课程。你可以到课表里选定真实教学周。",
+                    "去「课表」选择教学周", () -> activity.switchTab(1)));
+        } else if (today.isEmpty()) {
+            TextView empty = Ui.text(activity, "今天没有课。", 14, Ui.MUTED);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, Ui.dp(activity, 18), 0, Ui.dp(activity, 18));
+            summary.addView(empty);
+        } else {
+            // 今天有几节就列几节：截断会让人以为课少了，漏课比列表长更糟。
+            for (int i = 0; i < today.size(); i++) summary.addView(courseLine(today.get(i)));
+            TextView more = Ui.outlineButton(activity, "去课表看整周");
+            more.setOnClickListener(v -> activity.switchTab(1));
+            summary.addView(more);
+        }
+        LinearLayout.LayoutParams summaryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        summaryLp.setMargins(Ui.dp(activity, 16), Ui.dp(activity, -28), Ui.dp(activity, 16), 0);
+        main.addView(summary, summaryLp);
+
+        LinearLayout serviceTitle = Ui.linear(activity, false);
+        serviceTitle.setGravity(Gravity.CENTER_VERTICAL);
+        serviceTitle.addView(Ui.section(activity, "校园服务"), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        serviceTitle.addView(Ui.caption(activity, "常用功能，一步直达"));
+        serviceTitle.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 8), Ui.dp(activity, 18), 0);
+        main.addView(serviceTitle);
+
+        main.addView(serviceRow(new String[]{"周课表", "考试安排", "成绩查询", "班级通讯录"},
+                new String[]{"▦", "◷", "↗", "☰"}, new int[]{0, 1, 2, 5}, new Runnable[]{
+                () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
+                this::openContacts}));
+        main.addView(serviceRow(new String[]{"账号登录", "教务登录", "同步说明", "关于"},
+                new String[]{"登", "务", "同", "关"}, new int[]{1, 3, 4, 2}, new Runnable[]{
+                this::openLogin, this::openCasLogin, this::showSyncInfo, this::showAbout}));
+
+        LinearLayout newsTitle = Ui.linear(activity, false);
+        newsTitle.setGravity(Gravity.CENTER_VERTICAL);
+        newsTitle.addView(Ui.section(activity, "校园快讯"), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView meta = Ui.text(activity, newsMetaLine(), 12, Ui.MUTED);
+        newsTitle.addView(meta);
+        newsTitle.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 10), Ui.dp(activity, 18), 0);
+        main.addView(newsTitle);
+
+        // 当前 tab 要在选择器之前就定下来（局部变量不能先用后声明）。
+        String newsTabId = newsSource.currentTabId();
+        // 平台给了多个资讯 tab 才显示选择器（本校当前只有 1 个 tab：rss新闻）。
+        List<String[]> newsTabs = newsSource.tabs();
+        if (newsTabs.size() > 1) {
+            String[] tabLabels = new String[newsTabs.size()];
+            int selectedTab = 0;
+            for (int i = 0; i < newsTabs.size(); i++) {
+                tabLabels[i] = newsTabs.get(i)[1];
+                if (newsTabs.get(i)[0].equals(newsTabId)) selectedTab = i;
+            }
+            final List<String[]> tabList = newsTabs;
+            Spinner tabSpinner = Ui.spinner(activity, tabLabels);
+            tabSpinner.setSelection(selectedTab, false);
+            tabSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    String next = tabList.get(position)[0];
+                    if (!next.equals(newsSource.currentTabId())) {
+                        newsSource.selectTab(next);
+                        syncNews();
+                    }
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) { }
+            });
+            LinearLayout tabRow = Ui.linear(activity, false);
+            tabRow.setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), Ui.dp(activity, 4));
+            tabRow.addView(tabSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            main.addView(tabRow);
+        }
+
+        // 快讯按学校配置的 tab 分桶：只认当前 tab 的桶，空就是空态。
+        // 不再回退全局桶——那会把上一个 tab（或迁移前的旧桶）的列表串到新 tab 上。
+        List<Models.News> news = cn.ztu.campus.data.NewsBucketPolicy.displayFor(
+                newsSource.cachedFor(newsTabId));
+        if (news.isEmpty()) {
+            // 快讯挂在移动平台上：只有教务 Cookie 时接口根本发不出去，要说清楚去哪登录。
+            boolean platformReady = new cn.ztu.campus.net.ApiConfig(activity).hasSession()
+                    || new cn.ztu.campus.net.ApiConfig(activity).hasToken();
+            LinearLayout card = Ui.card(activity);
+            card.addView(Ui.bold(activity, "暂无校园快讯", 14, Ui.TEXT));
+            card.addView(Ui.caption(activity, !loggedIn
+                    ? "登录学校账号后，这里会显示学校发布的公告与资讯。"
+                    : !platformReady
+                    ? "校园快讯来自学校移动平台资讯接口，点击「去登录移动平台」输入账号密码即可。"
+                    : "学校资讯接口尚未返回内容，稍后下拉重试即可。"));
+            // 注意：「接口诊断」页已按 1.9.12 限定为 debug 专属，
+            // 正式包不该再引导用户去一个看不到的入口（用户会翻遍设置找不到）。
+            TextView retry = Ui.outlineButton(activity, !loggedIn ? "去登录"
+                    : !platformReady ? "去登录移动平台" : "重新拉取快讯");
+            retry.setOnClickListener(v -> {
+                if (!loggedIn) { openCasLogin(); return; }
+                if (!platformReady) {
+                    // 诊断接口只给开发者：debug 打开诊断页，正式包引导去登录移动平台。
+                    if (cn.ztu.campus.BuildConfig.DEBUG) openApiSettings(); else openLogin();
+                    return;
+                }
+                syncNews();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, Ui.dp(activity, 10), 0, 0);
+            card.addView(retry, lp);
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 10));
+            card.setLayoutParams(cardLp);
+            main.addView(card);
+        } else {
+            for (Models.News item : news) main.addView(newsCard(item));
+        }
+
+        TextView footer = Ui.caption(activity, "昭院通 · 数据保存在本机 · 版本 "
+                + cn.ztu.campus.BuildConfig.VERSION_NAME);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, Ui.dp(activity, 18), 0, 0);
+        main.addView(footer);
+        return scroll;
+    }
+
+    /** 顶部的学期 / 周次说明；没有真实学期数据时说明未同步。 */
+    private String semesterLine() {
+        String key = repository.currentSemesterKey();
+        if (key == null || key.isEmpty()) return "尚未同步学期信息";
+        String label = repository.semesterLabel(key);
+        if (!repository.hasSemester(key) && repository.getCourses(activity).isEmpty()) {
+            return label + " · 尚未同步课表";
+        }
+        if (!repository.weekKnown()) return label + " · 周次未同步（校历未下发）";
+        return label + " · " + repository.weekLabel();
+    }
+
+    private String newsMetaLine() {
+        String meta = newsSource.meta();
+        String tabName = newsSource.currentTabName();
+        if (meta.isEmpty()) return tabName;
+        return tabName.isEmpty() ? meta : tabName + " · " + meta;
+    }
+
+    private View hint(String message, String action, Runnable run) {
+        LinearLayout box = Ui.linear(activity, true);
+        box.addView(Ui.text(activity, message, 14, Ui.TEXT));
+        TextView button = Ui.button(activity, action);
+        button.setOnClickListener(v -> run.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(activity, 12), 0, 0);
+        box.addView(button, lp);
+        return box;
+    }
+
+    private View buildHeader() {
+        LinearLayout header = Ui.linear(activity, true);
+        header.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 14), Ui.dp(activity, 20), Ui.dp(activity, 48));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, Ui.dp(activity, 30), Ui.dp(activity, 30),
+                Ui.dp(activity, 30), Ui.dp(activity, 30)});
+        header.setBackground(bg);
+
+        LinearLayout brand = Ui.linear(activity, false);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        TextView logo = Ui.bold(activity, "昭", 18, Ui.PRIMARY);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(Ui.round(activity, Ui.WHITE, 12));
+        brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(activity, 42), Ui.dp(activity, 42)));
+        LinearLayout names = Ui.linear(activity, true);
+        names.setPadding(Ui.dp(activity, 10), 0, 0, 0);
+        names.addView(Ui.bold(activity, "昭院通", 22, Ui.WHITE));
+        names.addView(Ui.text(activity, "ZHAOTONG UNIVERSITY", 9, Ui.withAlpha(Ui.WHITE, 190)));
+        brand.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Identity.Profile profile = Identity.of(activity);
+        TextView notice = Ui.pill(activity, profile.hasName() ? "通知" : "登录",
+                Ui.withAlpha(Ui.WHITE, 36), Ui.WHITE);
+        notice.setOnClickListener(v -> {
+            if (profile.hasName()) showSyncInfo();
+            else openCasLogin();
+        });
+        brand.addView(notice);
+        header.addView(brand);
+
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        String greeting = hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+        String name = Identity.name(activity);
+        TextView hello = Ui.bold(activity, greeting + "，" + (name.isEmpty() ? "同学" : name), 18, Ui.WHITE);
+        hello.setPadding(0, Ui.dp(activity, 24), 0, 0);
+        header.addView(hello);
+
+        String date = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(new Date());
+        String subText = date + " · " + (profile.hasName()
+                ? profile.subtitle() : "未登录 · 登录后自动获取姓名、班级与学号");
+        TextView sub = Ui.text(activity, subText, 13, Ui.withAlpha(Ui.WHITE, 205));
+        sub.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        header.addView(sub);
+        return header;
+    }
+
+    private View courseLine(Models.Course course) {
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
+        View stripe = new View(activity);
+        stripe.setBackground(Ui.round(activity, Ui.courseFg(course.colorIndex), 4));
+        row.addView(stripe, new LinearLayout.LayoutParams(Ui.dp(activity, 4), Ui.dp(activity, 42)));
+        LinearLayout info = Ui.linear(activity, true);
+        info.setPadding(Ui.dp(activity, 10), 0, 0, 0);
+        info.addView(Ui.bold(activity, course.name, 14, Ui.TEXT));
+        info.addView(Ui.caption(activity, join(course.teacher, course.room)));
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout time = Ui.linear(activity, true);
+        time.setGravity(Gravity.END);
+        time.addView(Ui.bold(activity, course.sectionText(), 12, Ui.courseFg(course.colorIndex)));
+        String st = course.sectionTime();
+        time.addView(Ui.caption(activity, st.length() >= 5 ? st.substring(0, 5) : st));
+        row.addView(time);
+        row.setOnClickListener(v -> showCourse(course));
+        return row;
+    }
+
+    private static String join(String a, String b) {
+        boolean hasA = a != null && !a.isEmpty();
+        boolean hasB = b != null && !b.isEmpty();
+        if (hasA && hasB) return a + " · " + b;
+        return hasA ? a : (hasB ? b : "");
+    }
+
+    private LinearLayout serviceRow(String[] names, String[] glyphs, int[] colors, Runnable[] actions) {
+        LinearLayout row = Ui.linear(activity, false);
+        row.setPadding(Ui.dp(activity, 10), 0, Ui.dp(activity, 10), 0);
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            LinearLayout item = Ui.linear(activity, true);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
+            TextView icon = Ui.bold(activity, glyphs[i], 19, Ui.courseFg(colors[i]));
+            icon.setGravity(Gravity.CENTER);
+            icon.setBackground(Ui.round(activity, Ui.courseBg(colors[i]), 16));
+            item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(activity, 48), Ui.dp(activity, 48)));
+            TextView name = Ui.text(activity, names[i], 12, Ui.TEXT);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, Ui.dp(activity, 6), 0, 0);
+            item.addView(name);
+            item.setOnClickListener(v -> actions[index].run());
+            Ui.selectable(item);
+            row.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        return row;
+    }
+
+    private View newsCard(Models.News news) {
+        LinearLayout card = Ui.card(activity);
+        LinearLayout meta = Ui.linear(activity, false);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        meta.addView(Ui.pill(activity, news.category, Ui.courseBg(news.id.hashCode()), Ui.courseFg(news.id.hashCode())));
+        TextView date = Ui.caption(activity, news.date);
+        date.setGravity(Gravity.END);
+        meta.addView(date, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(meta);
+        TextView title = Ui.bold(activity, news.title, 15, Ui.TEXT);
+        title.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 5));
+        card.addView(title);
+        if (!news.summary.isEmpty()) card.addView(Ui.text(activity, news.summary, 13, Ui.MUTED));
+        card.addView(Ui.caption(activity, "查看详情 ›"));
+        card.setOnClickListener(v -> showNews(news));
+        Ui.selectable(card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 10));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private void showNews(Models.News news) {
+        LinearLayout body = dialogBody();
+        body.addView(Ui.pill(activity, news.category, Ui.courseBg(news.id.hashCode()), Ui.courseFg(news.id.hashCode())));
+        body.addView(Ui.space(activity, 12));
+        body.addView(Ui.bold(activity, news.title, 19, Ui.TEXT));
+        if (!news.date.isEmpty()) body.addView(Ui.caption(activity, news.date));
+        body.addView(Ui.space(activity, 12));
+        body.addView(Ui.text(activity, news.content.isEmpty() ? news.summary : news.content, 15, Ui.TEXT));
+        new AlertDialog.Builder(activity).setView(scroll(body)).setPositiveButton("知道了", null).show();
+    }
+
+    private void showCourse(Models.Course course) {
+        showMessage(course.name, course.sectionText() + "  " + course.sectionTime()
+                + "\n教师：" + course.teacher + "\n地点：" + course.room
+                + "\n周次：" + course.weeksText());
+    }
+
+    private void syncNews() {
+        android.widget.Toast.makeText(activity, "正在拉取校园快讯…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            // 先拉学校配置的 tab，再按当前 tab 取新闻（原来写死 yyid="1"，本校实际 tabId 是 4）。
+            newsSource.syncTabs();
+            String message = newsSource.sync(newsSource.currentTabId());
+            activity.runOnUiThread(() -> {
+                if (message != null) {
+                    android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show();
+                } else {
+                    android.widget.Toast.makeText(activity, "未登录移动平台，无法拉取快讯",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                }
+                onShow();
+            });
+        }).start();
+    }
+
+    private void openCasLogin() {
+        activity.startActivity(new android.content.Intent(activity, CasLoginActivity.class));
+    }
+
+    private void openApiSettings() {
+        activity.startActivity(new android.content.Intent(activity, ApiSettingsActivity.class));
+    }
+
+    private void openLogin() {
+        activity.startActivity(new android.content.Intent(activity, LoginActivity.class));
+    }
+
+    private void openContacts() {
+        activity.startActivity(new android.content.Intent(activity, ContactsActivity.class));
+    }
+
+    private void showSyncInfo() {
+        String meta = repository.lastSyncSummary();
+        Identity.Profile profile = Identity.of(activity);
+        StringBuilder sb = new StringBuilder();
+        if (profile.hasName()) {
+            sb.append("身份：").append(profile.name).append("\n");
+            if (!profile.className.isEmpty()) sb.append("班级：").append(profile.className).append("\n");
+            if (!profile.studentId.isEmpty()) sb.append("学号：").append(profile.maskedStudentId()).append("\n");
+            sb.append("来源：").append(profile.source).append("\n\n");
+        } else {
+            sb.append("当前未登录，暂无姓名、班级、学号。\n\n");
+        }
+        sb.append("课表：").append(repository.coursesSource());
+        String semester = repository.currentSemesterKey();
+        if (semester != null && !semester.isEmpty()) {
+            sb.append(" · ").append(repository.semesterLabel(semester));
+        }
+        String coursesMeta = repository.coursesMeta();
+        if (!coursesMeta.isEmpty()) sb.append("\n").append(coursesMeta);
+        sb.append("\n\n最近同步：").append(meta.isEmpty() ? "尚未同步" : meta);
+        showMessage("同步状态", sb.toString());
+    }
+
+    private void showAbout() {
+        showMessage("关于昭院通", "昭院通 " + cn.ztu.campus.BuildConfig.VERSION_NAME
+                + "\n\n面向昭通学院学习生活的独立校园助手。\n\n"
+                + "本应用不是学校官方产品。所有课程、考试、成绩、快讯都来自登录后的学校接口，"
+                + "未登录时不展示任何示例数据。");
+    }
+
+    private LinearLayout dialogBody() {
+        LinearLayout body = Ui.linear(activity, true);
+        body.setPadding(Ui.dp(activity, 22), Ui.dp(activity, 18), Ui.dp(activity, 22), Ui.dp(activity, 8));
+        return body;
+    }
+
+    private ScrollView scroll(LinearLayout body) {
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+        return scroll;
+    }
+
+    private void showMessage(String title, String message) {
+        LinearLayout body = dialogBody();
+        body.addView(Ui.bold(activity, title, 19, Ui.TEXT));
+        body.addView(Ui.space(activity, 12));
+        body.addView(Ui.text(activity, message, 15, Ui.TEXT));
+        new AlertDialog.Builder(activity).setView(scroll(body)).setPositiveButton("知道了", null).show();
+    }
+}

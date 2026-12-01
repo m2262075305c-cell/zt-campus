@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 颜色全部走 @color/campus_*，只有一套浅色值（不再提供 values-night 深色覆盖）。
+         卡片是白底 + 16dp 圆角 + 2dp 高度，不描边；页面底是纯浅灰蓝。 -->
+    <style name="Theme.ZTCampus" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/campus_bg</item>
+        <item name="android:colorAccent">@color/campus_primary</item>
+        <item name="android:statusBarColor">@color/campus_primary_dark</item>
+        <item name="android:navigationBarColor">@color/campus_surface</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <!-- 系统开了深色模式时不要把浅色界面自动反色（否则玻璃质感的浅底会被系统刷成深灰）。 -->
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.ZTCampus.Dialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/campus_primary</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

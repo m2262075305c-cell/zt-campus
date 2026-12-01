@@ -1,0 +1,368 @@
+package cn.ztu.campus.ui;
+
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import cn.ztu.campus.MainActivity;
+import cn.ztu.campus.data.LocalStore;
+import cn.ztu.campus.data.Models;
+import cn.ztu.campus.data.Repository;
+import cn.ztu.campus.data.Times;
+import cn.ztu.campus.reminder.ReminderHelper;
+
+/**
+ * 考试安排：倒计时卡片、地点座位信息与本地系统提醒。
+ *
+ * 考试只能来自学校接口同步（Repository.getExams），没有数据时显示空状态并引导登录，
+ * 不会出现任何虚构的考试安排。
+ */
+public class ExamPage implements Page {
+    public static final int REQUEST_NOTIFICATIONS = 4102;
+    private final MainActivity activity;
+    private final Repository repository;
+    private final LocalStore store;
+    private FrameLayout root;
+    private RefreshLayout refresh;
+    private Models.Exam pendingExam;
+
+    public ExamPage(MainActivity activity, Repository repository) {
+        this.activity = activity;
+        this.repository = repository;
+        this.store = new LocalStore(activity);
+    }
+
+    @Override
+    public View view() {
+        if (root == null) root = new FrameLayout(activity);
+        return root;
+    }
+
+    @Override
+    public void onShow() {
+        root.removeAllViews();
+        refresh = new RefreshLayout(activity);
+        refresh.setContent(build());
+        refresh.setOnRefresh(() -> activity.forceSync(() -> {
+            if (refresh != null) refresh.finishRefresh();
+        }));
+        root.addView(refresh, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private View build() {
+        LinearLayout main = Ui.linear(activity, true);
+        List<Models.Exam> exams = repository.getExams();
+
+        LinearLayout toolbar = Ui.linear(activity, false);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 14), Ui.dp(activity, 18), Ui.dp(activity, 8));
+        LinearLayout titles = Ui.linear(activity, true);
+        titles.addView(Ui.title(activity, "考试安排"));
+        titles.addView(Ui.caption(activity, semesterCaption()));
+        toolbar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        toolbar.addView(Ui.pill(activity, exams.isEmpty() ? "暂无" : exams.size() + " 场",
+                Ui.withAlpha(Ui.PRIMARY, 22), Ui.PRIMARY));
+        main.addView(toolbar);
+
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout list = Ui.linear(activity, true);
+        list.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 20));
+        scroll.addView(list);
+
+        if (exams.isEmpty()) {
+            list.addView(emptyState());
+        } else {
+            Models.Exam next = null;
+            for (Models.Exam exam : exams) {
+                if (Times.daysUntil(exam.timeMillis) >= 0) { next = exam; break; }
+            }
+            if (next != null) list.addView(nextExam(next));
+            list.addView(reminderPanel(exams));
+            list.addView(Ui.section(activity, "全部考试"));
+            for (Models.Exam exam : exams) {
+                list.addView(examCard(exam));
+                list.addView(Ui.space(activity, 10));
+            }
+            TextView note = Ui.caption(activity, "提醒由系统闹钟在本机触发，App 不需要后台常驻；"
+                    + "系统省电策略仍可能让它晚几分钟。");
+            note.setGravity(Gravity.CENTER);
+            note.setPadding(0, Ui.dp(activity, 10), 0, 0);
+            list.addView(note);
+        }
+        main.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return main;
+    }
+
+    /**
+     * 提醒设置面板：显示当前提前量和下一次会响的时间，可随时改提前量。
+     * 没有权限/精确闹钟被系统关闭时，在这里给出可点的修复入口。
+     */
+    private View reminderPanel(List<Models.Exam> exams) {
+        LinearLayout card = Ui.card(activity);
+        int lead = ReminderHelper.leadHours(activity);
+        long nextTrigger = ReminderHelper.nextTrigger(activity, exams);
+
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout info = Ui.linear(activity, true);
+        info.addView(Ui.bold(activity, "提醒提前量", 14, Ui.TEXT));
+        info.addView(Ui.caption(activity, leadCaption(lead)
+                + (nextTrigger > 0
+                ? " · 下次 " + new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(nextTrigger))
+                : " · 还没有开启任何提醒")));
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView change = Ui.outlineButton(activity, "修改");
+        change.setOnClickListener(v -> chooseLead());
+        row.addView(change);
+        card.addView(row);
+
+        if (!ReminderHelper.canExact(activity)) {
+            card.addView(Ui.space(activity, 10));
+            TextView tip = Ui.text(activity, "系统未允许「闹钟和提醒」精确调度，提醒可能延后几分钟。", 12, Ui.ACCENT);
+            card.addView(tip);
+            TextView fix = Ui.outlineButton(activity, "去系统设置允许");
+            fix.setOnClickListener(v -> {
+                if (!ReminderHelper.openExactAlarmSettings(activity)) {
+                    Toast.makeText(activity, "该系统版本没有此设置项", Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, Ui.dp(activity, 8), 0, 0);
+            card.addView(fix, lp);
+        }
+        return card;
+    }
+
+    private String leadCaption(int hours) {
+        if (hours == 24) return "考前一天";
+        if (hours == 48) return "考前两天";
+        if (hours % 24 == 0) return "考前 " + (hours / 24) + " 天";
+        return "考前 " + hours + " 小时";
+    }
+
+    /** 提前量选择：改完立刻按新值重排所有已开启的提醒。 */
+    private void chooseLead() {
+        final int[] choices = ReminderHelper.LEAD_CHOICES;
+        String[] labels = new String[choices.length];
+        int current = ReminderHelper.leadHours(activity);
+        int checked = 0;
+        for (int i = 0; i < choices.length; i++) {
+            labels[i] = leadCaption(choices[i]);
+            if (choices[i] == current) checked = i;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("考试提醒提前量")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    ReminderHelper.setLeadHours(activity, choices[which]);
+                    int count = ReminderHelper.rescheduleAll(activity, repository.getExams());
+                    dialog.dismiss();
+                    Toast.makeText(activity, count == 0
+                                    ? "已改为" + leadCaption(choices[which]) + "提醒（当前没有待提醒的考试）"
+                                    : "已改为" + leadCaption(choices[which]) + "提醒，重排 " + count + " 场",
+                            Toast.LENGTH_SHORT).show();
+                    onShow();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 顶部学期说明：用真实学期，没有就直说尚未同步。 */
+    private String semesterCaption() {
+        String key = repository.currentSemesterKey();
+        if (key == null || key.isEmpty()) return "尚未同步学期信息";
+        return repository.semesterLabel(key);
+    }
+
+    private View emptyState() {
+        // 用「教务 Cookie 是否可用」判断登录状态，而不是只看落盘身份：
+        // 身份可能是上次登录留下的，Cookie 却已随重启失效。
+        boolean loggedIn = cn.ztu.campus.net.JwxtClient.hasSession();
+        boolean everLoggedIn = loggedIn || cn.ztu.campus.data.Identity.isReal(activity);
+        LinearLayout card = Ui.card(activity);
+        TextView title = Ui.bold(activity, "暂无考试安排", 16, Ui.TEXT);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 4));
+        card.addView(title);
+        TextView desc = Ui.text(activity, loggedIn
+                ? "教务已登录，但学校接口暂未返回考试安排（通常考前几周才会公布）。"
+                : (everLoggedIn
+                ? "上次登录已过期，重新登录后会从教务拉取考试安排。"
+                : "考试数据来自学校教务系统，登录并同步后才会显示。"), 13, Ui.MUTED);
+        desc.setGravity(Gravity.CENTER);
+        desc.setPadding(0, 0, 0, Ui.dp(activity, 12));
+        card.addView(desc);
+        TextView login = Ui.button(activity, loggedIn ? "重新从教务同步" : "登录统一身份认证");
+        login.setOnClickListener(v -> {
+            if (loggedIn) {
+                syncNow();
+            } else {
+                activity.startActivity(new android.content.Intent(activity, CasLoginActivity.class));
+            }
+        });
+        card.addView(login);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(activity, 12), 0, 0);
+        TextView other = Ui.outlineButton(activity, "去「我的」同步数据");
+        other.setOnClickListener(v -> activity.switchTab(4));
+        card.addView(other, lp);
+        return card;
+    }
+
+    /** 手动同步考试（走教务）；没有网络权限等问题时给出提示。 */
+    private void syncNow() {
+        Toast.makeText(activity, "正在从教务同步…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final cn.ztu.campus.net.JwxtClient.Result result =
+                    cn.ztu.campus.net.JwxtClient.syncAll(activity);
+            activity.runOnUiThread(() -> {
+                Toast.makeText(activity, result.message, Toast.LENGTH_LONG).show();
+                onShow();
+            });
+        }, "exam-sync").start();
+    }
+
+    private View nextExam(Models.Exam exam) {
+        LinearLayout card = Ui.linear(activity, true);
+        card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
+        bg.setCornerRadius(Ui.dp(activity, 20));
+        card.setBackground(bg);
+        card.addView(Ui.text(activity, "距离下一场考试", 13, Ui.withAlpha(Ui.WHITE, 200)));
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int days = Math.max(0, Times.daysUntil(exam.timeMillis));
+        row.addView(Ui.bold(activity, String.valueOf(days), 46, Ui.WHITE));
+        TextView unit = Ui.text(activity, " 天", 18, Ui.WHITE);
+        unit.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 18), 0, 0);
+        row.addView(unit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Ui.pill(activity, exam.course, Ui.withAlpha(Ui.WHITE, 35), Ui.WHITE));
+        card.addView(row);
+        String place = (exam.room == null || exam.room.trim().isEmpty()) ? "地点待定" : exam.room;
+        card.addView(Ui.text(activity, Times.formatExamTime(exam.timeMillis) + " · " + place,
+                13, Ui.withAlpha(Ui.WHITE, 215)));
+        return card;
+    }
+
+    private View examCard(Models.Exam exam) {
+        LinearLayout card = Ui.card(activity);
+        LinearLayout top = Ui.linear(activity, false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout dateBox = Ui.linear(activity, true);
+        dateBox.setGravity(Gravity.CENTER);
+        dateBox.setBackground(Ui.round(activity, Ui.courseBg(exam.id.hashCode()), 12));
+        Date date = new Date(exam.timeMillis);
+        dateBox.addView(Ui.bold(activity, new SimpleDateFormat("dd", Locale.CHINA).format(date), 22,
+                Ui.courseFg(exam.id.hashCode())));
+        dateBox.addView(Ui.text(activity, new SimpleDateFormat("M月", Locale.CHINA).format(date), 11,
+                Ui.courseFg(exam.id.hashCode())));
+        top.addView(dateBox, new LinearLayout.LayoutParams(Ui.dp(activity, 58), Ui.dp(activity, 62)));
+        LinearLayout info = Ui.linear(activity, true);
+        info.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 8), 0);
+        info.addView(Ui.bold(activity, exam.course, 16, Ui.TEXT));
+        info.addView(Ui.caption(activity, exam.type));
+        top.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        int days = Times.daysUntil(exam.timeMillis);
+        int badgeColor = days < 0 ? Ui.MUTED : days <= 7 ? Ui.RED : Ui.PRIMARY;
+        top.addView(Ui.pill(activity, days >= 0 ? days + "天后" : "已结束",
+                Ui.withAlpha(badgeColor, 22), badgeColor));
+        card.addView(top);
+        card.addView(Ui.space(activity, 12));
+
+        StringBuilder detail = new StringBuilder();
+        detail.append("时间  ").append(Times.formatExamTime(exam.timeMillis));
+        if (exam.room != null && !exam.room.trim().isEmpty()) detail.append("\n地点  ").append(exam.room);
+        if (exam.seat != null && !exam.seat.trim().isEmpty()) detail.append(" · 座位 ").append(exam.seat);
+        if (exam.note != null && !exam.note.trim().isEmpty()) detail.append("\n提示  ").append(exam.note);
+        card.addView(Ui.text(activity, detail.toString(), 13, Ui.MUTED));
+        card.addView(Ui.space(activity, 12));
+
+        Set<String> reminders = store.getReminders();
+        boolean enabled = reminders.contains(exam.id);
+        int lead = ReminderHelper.leadHours(activity);
+        TextView remind = enabled
+                ? Ui.button(activity, "✓ 已设置" + leadCaption(lead) + "提醒")
+                : Ui.outlineButton(activity, "＋ " + leadCaption(lead) + "提醒我");
+        remind.setOnClickListener(v -> toggleReminder(exam));
+        if (days < 0) {
+            remind.setEnabled(false);
+            remind.setAlpha(0.5f);
+        }
+        card.addView(remind);
+        return card;
+    }
+
+    private void toggleReminder(Models.Exam exam) {
+        boolean enabled = store.getReminders().contains(exam.id);
+        if (enabled) {
+            ReminderHelper.cancel(activity, exam);
+            store.setReminder(exam.id, false);
+            Toast.makeText(activity, "已取消考试提醒", Toast.LENGTH_SHORT).show();
+            onShow();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingExam = exam;
+            store.putString("pending_exam_id", exam.id);
+            activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+            return;
+        }
+        enableReminder(exam);
+    }
+
+    private void enableReminder(Models.Exam exam) {
+        // B-8：schedule() 在 1.8.3 去重后，若已弹过/考试已结束会返回 false，不再排闹钟。
+        // 文案必须跟这个返回值走，不能再只看「触发点是否已过」就说「提醒已立即触发」。
+        boolean armed = ReminderHelper.schedule(activity, exam);
+        store.setReminder(exam.id, true);
+        store.putString("pending_exam_id", "");
+        pendingExam = null;
+        long trigger = ReminderHelper.triggerTimeFor(activity, exam);
+        String when;
+        if (!armed) {
+            when = "该提醒已触发过或考试已结束，不会重复提醒";
+        } else if (trigger <= System.currentTimeMillis()) {
+            when = "考试即将开始，提醒将在几秒后触发";
+        } else {
+            when = new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(trigger)) + " 提醒你";
+        }
+        Toast.makeText(activity, when, Toast.LENGTH_LONG).show();
+        onShow();
+    }
+
+    public void onNotificationPermissionResult(boolean granted) {
+        if (pendingExam == null) {
+            String pendingId = store.getString("pending_exam_id", "");
+            for (Models.Exam exam : repository.getExams()) {
+                if (exam.id.equals(pendingId)) { pendingExam = exam; break; }
+            }
+        }
+        if (pendingExam == null) return;
+        if (granted) enableReminder(pendingExam);
+        else {
+            Toast.makeText(activity, "未开启通知权限，可在系统设置中重新开启", Toast.LENGTH_LONG).show();
+            pendingExam = null;
+            store.putString("pending_exam_id", "");
+        }
+    }
+}

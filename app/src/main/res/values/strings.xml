@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">昭院通</string>
+    <string name="notification_channel_exam">考试提醒</string>
+
+    <!-- 页面标题（同时被对应 Activity 的 android:label 使用） -->
+    <string name="title_api_settings">接口设置</string>
+    <string name="title_contacts">班级通讯录</string>
+    <string name="title_cas">统一身份认证</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_home">首页</string>
+    <string name="nav_schedule">课表</string>
+    <string name="nav_exam">考试</string>
+    <string name="nav_grades">成绩</string>
+    <string name="nav_profile">我的</string>
+    <string name="nav_home_desc">首页，显示今日课程与校园快讯</string>
+    <string name="nav_schedule_desc">课表，按星期与节次查看课程</string>
+    <string name="nav_exam_desc">考试，查看考试安排与提醒</string>
+    <string name="nav_grades_desc">成绩，按学期查看成绩分析</string>
+    <string name="nav_profile_desc">我的，账号、数据源与设置</string>
+
+    <!-- 通用 -->
+    <string name="action_refresh">刷新</string>
+    <string name="action_sync_now">立即同步</string>
+    <string name="action_share">分享</string>
+    <string name="action_add">＋ 添加</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_save">保存</string>
+    <string name="action_ok">知道了</string>
+    <string name="pull_to_refresh">下拉刷新</string>
+    <string name="release_to_refresh">松手刷新</string>
+    <string name="refreshing">正在同步…</string>
+    <string name="hint_no_fake_data">本 App 不内置任何示例数据，页面内容全部来自学校系统。</string>
+
+    <!-- 课表 -->
+    <string name="schedule_title">我的课表</string>
+    <string name="schedule_export_json">分享课表 JSON</string>
+    <string name="schedule_export_ics">导出日历文件（.ics）</string>
+    <string name="schedule_export_image">导出课表图片</string>
+    <string name="schedule_export_title">分享课表</string>
+    <string name="schedule_conflict">冲突</string>
+    <string name="term_start_dialog_title">设置开学日期（校历）</string>
+    <string name="term_start_hint">教务没有下发校历。填入第 1 周周一的真实日期后，App 就能算出当前是第几周。</string>
+
+    <!-- 考试/成绩 -->
+    <string name="grades_title">成绩分析</string>
+    <string name="exam_title">考试安排</string>
+    <string name="credit_point_total">学分绩合计</string>
+
+    <!-- 我的 -->
+    <string name="profile_clear_cache">清空缓存并重新同步</string>
+    <string name="profile_reset_all">重置本机数据</string>
+
+    <!-- 快讯 -->
+</resources>

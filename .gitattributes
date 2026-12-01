@@ -1,0 +1,19 @@
+# 统一换行符，避免跨平台构建失败
+* text=auto eol=lf
+
+# Windows 脚本必须是 CRLF，否则 cmd 解析异常
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# 二进制资源不做换行转换
+*.png  binary
+*.jpg  binary
+*.webp binary
+*.jar  binary
+*.jks  binary
+*.der  binary
+*.apk  binary
+
+# 截图目录不做 diff
+docs/screenshots/* linguist-documentation

@@ -1,0 +1,93 @@
+# 昭院通 R8 规则（1.9.6 加固版）
+#
+# 目标：让「打开 APK 就能看到 cn.ztu.campus.ui.HomePage」这件事不再成立。
+#
+# 1.9.5 之前的规则里有这一行：
+#     -keep public class cn.ztu.campus.ui.** { public <init>(...); }
+# 它把 ui 包每个类名都原样保住了，于是 dex 里全是
+#   Lcn/ztu/campus/ui/HomePage; Lcn/ztu/campus/ui/GradesPage; ...
+# 等于「开了 R8 但类名一个没混淆」。已删除。
+#
+# 依据：本工程全量审计过，**没有任何反射**——没有 Class.forName、没有 getField、
+# 没有按类名实例化、没有 Serializable/Parcelable 序列化。唯一形似的是
+# File.getName()（文件名，与类名无关）。所以除了下面列出的「系统按类名调用」的
+# 入口外，其余全部可以改名。
+
+# ---- 基础 ----
+-dontwarn cn.ztu.campus.**
+# 保留行号用于崩溃定位，但把源文件名统一成 SourceFile（不泄露 Original.java 之类）
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+# 保留注解信息（编译期用，运行时不依赖，留着不增加体积多少但避免边角问题）
+-keepattributes *Annotation*
+
+# ---- 必须保留类名：系统按类名实例化 ----
+# MainActivity 是 LAUNCHER 入口。
+-keep public class cn.ztu.campus.MainActivity { public *; }
+# ShareProvider 继承 ContentProvider，由系统按 manifest 里的类名 new 出来，
+# 且 getType/query/openFile 是给系统调的回调，必须保住签名。
+-keep public class cn.ztu.campus.data.ShareProvider { public *; }
+# 两个广播接收器同理（BootReceiver 收开机/改时间，ExamReminderReceiver 收闹钟）。
+-keep public class cn.ztu.campus.reminder.ExamReminderReceiver { *; }
+-keep public class cn.ztu.campus.reminder.BootReceiver { *; }
+
+# ---- 入口 Activity：类名必须保（系统按 manifest 名启动），成员可以混淆 ----
+# 注意这里**不用 public *;**：只保类名与无参构造，
+# 内部方法与字段照样重命名，缩小可读面。
+-keep,allowoptimization class cn.ztu.campus.ui.LoginActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.CasLoginActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.ApiSettingsActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.ContactsActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.HotWaterActivity {
+    public <init>(...);
+}
+
+# ---- 自定义 View：由 Framework 按构造签名实例化（充气/恢复状态路径）----
+# GlassDrawable 是 Drawable，不走 XML 充气，但保住构造避免边角问题。
+-keep,allowoptimization class cn.ztu.campus.ui.GlassDrawable {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.RefreshLayout {
+    public <init>(...);
+}
+
+# ---- 数据字段：字段名写进了 SharedPreferences 的 JSON，混淆会读不回旧缓存 ----
+-keepclassmembers class cn.ztu.campus.data.Models$* { <fields>; }
+-keepclassmembers class cn.ztu.campus.data.Models { <fields>; }
+
+# ---- ApiResult：诊断页按字段名展示，且 JwxtClient 内部类 Result 有公开字段 ----
+-keepclassmembers class cn.ztu.campus.net.ApiResult { <fields>; }
+-keepclassmembers class cn.ztu.campus.net.JwxtClient$Result { <fields>; }
+-keepclassmembers class cn.ztu.campus.net.Handshake$Outcome { <fields>; }
+
+# ---- 去掉只用于调试的打印（release 里 Log.v/d 直接抹掉，减少信息泄露面）----
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+}
+
+# ---- 完整性校验（1.9.7）----
+# IntegrityGuard / DexIntegrity 由 MainActivity 直接调用，R8 本来就不会删；
+# 这里只保类名便于日志与诊断阅读（成员可混淆）。
+# 注意：**不要**为了「让常量留下来」去加 -keep { *; }——
+# 实测那样会把整类钉死、阻断常量传播，反而让 isPlaceholder() 恒真、
+# 整条校验链被折叠成 return true（防线静默消失）。
+-keep,allowobfuscation class cn.ztu.campus.security.IntegrityGuard { *; }
+-keep,allowobfuscation class cn.ztu.campus.security.DexIntegrity { *; }
+
+# ---- 字符串加密：常量池里的 URL/协议字段也要藏 ----
+# 说明：真正的字符串加密需要自定义 ClassVisitor（见 SecureStrings.java 的说明），
+# 这里用 R8 的 accessibility 收紧 + 关键常量改由代码拼接（见 1.9.6 改动），
+# 避免明文常量池被 strings 一把捞完。
+-repackageclasses 'o'
+-allowaccessmodification

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 仅 debug 变体：给联调用的广播触发器与页面导出，release 包里不存在。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver
+            android:name=".DebugTrigger"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="cn.ztu.campus.DEBUG_RUN" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".ui.LoginActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name=".ui.ContactsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name=".ui.CasLoginActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name=".ui.ApiSettingsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

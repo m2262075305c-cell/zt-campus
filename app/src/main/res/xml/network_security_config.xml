@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全配置（1.9.5 收紧）
+
+  背景：2026-11-30 实测三个学校主机的真实能力，据此只放开**必需**的明文域名。
+
+    cas.ztu.edu.cn     443 only —— 明文 http 连 TCP 都建立不了（curl 返回 000）。
+                       浏览器里必然走 https，不需要任何明文豁免。
+    jwxt.ztu.edu.cn    明文 http 会 301 跳到 https。但**必须保留豁免**：
+                       统一身份认证的 service 回跳参数是 http://jwxt.ztu.edu.cn/sso/lyiotlogin，
+                       WebView 要先发这个明文请求才能拿到 301，拦掉就直接
+                       ERR_CLEARTEXT_NOT_PERMITTED（1.5.1 踩过这个坑）。
+    mobile.ztu.edu.cn  只有 HTTP，443 端口开着但不是 TLS 握手（schannel 握手失败）。
+                       移动平台协议本身就跑在明文上，客户端无法改变，只能豁免。
+
+  收紧点（相对 1.9.4）：
+    1. 去掉 <domain includeSubdomains="true">ztu.edu.cn</domain> 这条「整个学校域」的豁免。
+       原来它等于把 *.ztu.edu.cn 全部放开，任何一个子域被挂马/被接管，
+       App 里的请求就能被降级成明文。现在逐个主机点名。
+    2. 三个主机都改成 includeSubdomains="false"——协议只用得到这三个确切主机名。
+
+  等学校把 mobile 也上 TLS 后，删掉 mobile 那条即可恢复全站强制 HTTPS
+  （jwxt 那条要等教务把 CAS 的 service 回跳改成 https 才能删）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- 移动平台：服务端只有 HTTP，客户端无从选择 -->
+        <domain includeSubdomains="false">mobile.ztu.edu.cn</domain>
+        <!-- 教务：仅为「CAS 回跳 http → 301 → https」这一跳保留 -->
+        <domain includeSubdomains="false">jwxt.ztu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

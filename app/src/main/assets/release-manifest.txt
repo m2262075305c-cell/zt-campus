@@ -1,0 +1,8 @@
+format=1
+package=cn.ztu.campus
+versionCode=44
+versionName=1.9.13
+dex-count=1
+dex-0=classes.dex
+sha256-0=c5f8afb899db71425fb3f6992e58fafb0536996df113ede56616cbfe73b5cb36
+signed-at=2026-12-01T20:22:22+08:00

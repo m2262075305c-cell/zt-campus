@@ -1,0 +1,148 @@
+package cn.ztu.campus.net;
+
+import android.os.Build;
+import android.text.TextUtils;
+
+import org.json.JSONObject;
+
+/**
+ * 学校接口清单：只保留昭院通真正使用、且在本校服务端实测可用的端点。
+ *
+ * 2026-11-30 清理：1.8.5 接口普查补的 57 个「本校 404 / 未配 / 无调用方」方法已删除，
+ * 普查结论归档在 docs/API-CENSUS.md，需要恢复某个端点时按该文档重新实现即可。
+ */
+public class SchoolApi {
+    private final ApiClient client;
+
+    public SchoolApi(ApiClient client) {
+        this.client = client;
+    }
+
+    /** 登录提示（无需登录、明文即可，用于连通性自检）。 */
+    public ApiResult passTips() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(10));
+    }
+
+    /** 设备密钥握手：拿到 onlyCode 与 sk（服务端为该校实例真实可用）。 */
+    public Handshake.Outcome handshake() {
+        return Handshake.run(client);
+    }
+
+    /** 没有设备密钥时先握手，握手结果直接写进配置。返回 null 表示已有可用密钥。 */
+    public Handshake.Outcome ensureDeviceKey(ApiConfig config) {
+        if (config == null) return null;
+        if (!TextUtils.isEmpty(config.uniqueCode) && client.canEncrypt()) return null;
+        Handshake.Outcome outcome = Handshake.run(client);
+        Handshake.apply(config, outcome);
+        return outcome;
+    }
+
+    /** 账号密码登录（报文必须带全设备字段，缺字段会落到 0001）。 */
+    public ApiResult login(String userId, String password, String schoolId, String deviceCode) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("userId", userId);
+            body.put("passw", password);
+            body.put("schoolId", schoolId);
+            body.put("city", "");
+            body.put("province", "");
+            body.put("clientVersion", ApiConfig.CLIENT_VERSION);
+            body.put("serverApiVersion", ApiConfig.CLIENT_VERSION);
+            body.put("androidClientVersionCode", "9");
+            body.put("deviceModel", Build.MODEL == null ? "" : Build.MODEL);
+            body.put("deviceType", "1");
+            body.put("deviceVersion", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE);
+            body.put("latitude", "");
+            body.put("longitude", "");
+            body.put("imei", deviceCode == null ? "" : deviceCode);
+            body.put("deviceId", deviceCode == null ? "" : deviceCode);
+            return client.postJson(cn.ztu.campus.security.SecureStrings.s(8), body.toString());
+        } catch (Exception exc) {
+            return new ApiResult(false, -1, null, "构造登录报文失败: " + exc.getMessage(), null, null, "", 0);
+        }
+    }
+
+    /** 退出登录。 */
+    public ApiResult logout() {
+        return client.postJson(cn.ztu.campus.security.SecureStrings.s(9), "{}");
+    }
+
+    /** 登录并自动捕获会话（成功时把 sessionKey 等写入配置）。 */
+    public ApiResult loginAndCapture(ApiConfig config, String userId, String password, String schoolId) {
+        ApiResult result = login(userId, password, schoolId, config.uniqueCode);
+        if (result.isSuccess()) {
+            Session session = Session.fromLoginData(result.data);
+            if (session != null) config.applySession(session);
+        }
+        return result;
+    }
+
+    /** 从登录返回里解析会话，供界面展示。 */
+    public static Session parseSession(ApiResult result) {
+        return result != null && result.isSuccess() ? Session.fromLoginData(result.data) : null;
+    }
+
+    /* ---------------- 业务数据（登录后） ---------------- */
+
+    /** 当前学期：{"xn":"2026-2027","xq":"1","xlh":"…","ksrq":"…","jsrq":"…"} */
+    public ApiResult termInfo() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(11));
+    }
+
+    public ApiResult termParams() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(12));
+    }
+
+    /** 节次时间表。 */
+    public ApiResult courseSections() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(13));
+    }
+
+    /** 整学期课表：参数 xn/xq 放进加密 data。 */
+    public ApiResult scheduleOfTerm(String xn, String xq) {
+        return client.getEncrypted(cn.ztu.campus.security.SecureStrings.s(14),
+                "{\"xn\":\"" + safe(xn) + "\",\"xq\":\"" + safe(xq) + "\"}");
+    }
+
+    /** 待考（本学期）。 */
+    public ApiResult exams() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(16));
+    }
+
+    /** 成绩：参数 xn（如 2025-2026）。本校该接口当前返回 0 条（服务端配置限制）。 */
+    public ApiResult grades(String xn) {
+        return client.getEncrypted(cn.ztu.campus.security.SecureStrings.s(18), "{\"xn\":\"" + safe(xn) + "\"}");
+    }
+
+    public ApiResult news(String yyid) {
+        return client.postJson(cn.ztu.campus.security.SecureStrings.s(20), "{\"yyid\":\"" + yyid + "\",\"page\":1,\"pageSize\":20}");
+    }
+
+    /* ---------------- 通讯录（实测可用） ---------------- */
+
+    /** 通讯录首页结构：校园黄页 / 常用联系人 / 班级通讯录。 */
+    public ApiResult addressbookInit() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(21));
+    }
+
+    /** 班级通讯录：bjid 来自登录返回。返回姓名/学号/部门/手机号等。 */
+    public ApiResult classAddressbook(String classId) {
+        return client.getEncrypted(cn.ztu.campus.security.SecureStrings.s(22),
+                "{\"bjid\":\"" + safe(classId) + "\"}");
+    }
+
+    /** 快讯 Tab 列表（学校配置的资讯分组）。 */
+    public ApiResult newsTabs() {
+        return client.get(cn.ztu.campus.security.SecureStrings.s(19));
+    }
+
+    /** 课表模块下的成绩入口（与平台成绩同源，官方 App 用这个）。 */
+    public ApiResult gradeListViaSchedule(String xn) {
+        return client.getEncrypted(cn.ztu.campus.security.SecureStrings.s(15),
+                "{\"xn\":\"" + safe(xn) + "\"}");
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value.replace("\"", "");
+    }
+}

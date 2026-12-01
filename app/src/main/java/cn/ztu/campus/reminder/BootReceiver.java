@@ -1,0 +1,23 @@
+package cn.ztu.campus.reminder;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+import cn.ztu.campus.data.Repository;
+
+/** 开机、时间调整或应用更新后恢复用户已开启的考试提醒。 */
+public class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String action = intent.getAction();
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
+                && !Intent.ACTION_TIME_CHANGED.equals(action)
+                && !Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                && !Intent.ACTION_DATE_CHANGED.equals(action)
+                && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
+        // 统一走 ReminderHelper.rescheduleAll：只排「用户开启 + 考试未开始 + 触发点未过」的，
+        // 并按当前提前量重新计算触发时刻，不会留下旧提前量的闹钟。
+        ReminderHelper.rescheduleAll(context, new Repository(context).getExams());
+    }
+}

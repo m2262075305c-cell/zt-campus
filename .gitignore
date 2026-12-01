@@ -1,0 +1,49 @@
+# ── 构建产物 ────────────────────────────────
+build/
+app/build/
+*.apk
+*.aab
+*.idsig
+capture-release.txt
+
+# ── Gradle / IDE ────────────────────────────
+.gradle/
+.idea/
+*.iml
+local.properties
+.kotlin/
+
+# ── 签名与密钥（绝对不要提交）──────────────
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.der
+password.txt
+*password*.txt
+
+# ── 本地工具链（各人自备，体积巨大）────────
+.tools/
+.android/
+.home/
+
+# ── 临时文件 ────────────────────────────────
+.tmp/
+*.log
+hs_err_pid*
+
+# ── 真实抓包与测试数据（含个人信息）────────
+_dump_*/
+*.hprof
+
+# ── 交付产物目录（按需用 Release 分发）──────
+artifacts/
+
+# ── 历史截图归档（仅本地保留）──────────────
+docs/screenshots-archive/
+
+# ── 系统文件 ────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
