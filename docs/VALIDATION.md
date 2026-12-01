@@ -3042,7 +3042,102 @@ debug   1.9.12 登录页      高级设置与诊断 → 存在
 release 又把 `Log.w` 优化掉了，所以日志里看不到「凭据解密失败」。重装/重登即可。
 
 ---
-## 3. 构建结果（截至 1.9.12）
+
+---
+
+## 2.43 版本 1.9.14：应用内更新检查与安装（2026-12-01）
+
+需求原话：允许更新，但**不要跳转网页到 GitHub，更新处也不要出现 GitHub 地址**。
+所以不是「打开 Release 页让用户自己下载」，而是 App 内下载 + 调起安装器。
+
+### 一、链路
+
+```text
+启动 → 24h 内查过？是→跳过（不联网）
+     → GET api.github.com/repos/{owner}/{repo}/releases/latest
+     → tag_name 取数字版本 → VersionCompare 逐段比
+     → 有新版弹窗 [立即更新] / [以后再说]
+     → 下载到 cache/update（ProgressDialog 显示百分比）
+     → 检查「安装未知应用」权限 → 无则引导系统设置页
+     → FileProvider content:// → 系统安装器 → 覆盖安装，数据保留
+```
+
+三个类：
+
+| 文件 | 职责 |
+|---|---|
+| `update/VersionCompare.java` | 版本比较纯逻辑，**零 Android 依赖** |
+| `update/UpdateChecker.java` | 调 API、24h 节流、「以后再说」记忆 |
+| `update/ApkUpdater.java` | 下载、进度、权限、调起安装器 |
+
+### 二、为什么版本比较要单独抽类
+
+两个理由，都踩过或差点踩到：
+
+**1. 字符串比较会得出致命错判。** 字典序下 `"1.9.9" > "1.9.10"`（因为 `'9' > '1'`），
+1.9.9 的用户会**永远收不到 1.9.10 的更新提示**，而且没有任何报错——最难发现的那种 bug。
+
+**2. selftest 编译不了依赖 BuildConfig 的类。** `tools/selftest/run.ps1` 用裸 javac 编译指定文件清单，
+而 `BuildConfig` 是 Gradle 生成的。第一版把比较逻辑写在 `UpdateChecker` 里，单测直接 `COMPILE FAILED`。
+抽成 `VersionCompare` 后两个问题一起解决。
+
+9 项单测覆盖：跨十位进位（`1.9.10 > 1.9.9`、`1.9.99 < 1.9.100`）、
+段数不齐补 0、空值/null、tag 前缀解析、乱码段当 0。
+
+### 三、未配置时功能整体禁用
+
+仓库坐标来自 `local.properties` 的 `updateOwner` / `updateRepo`（该文件已 gitignore）。
+不填时 `BuildConfig.UPDATE_OWNER` 是占位符 `YOUR_GITHUB_NAME`，
+`UpdateChecker.ENABLED = false`，直接返回、**一个请求都不发**。
+
+实测两种构建：
+
+```text
+未配置：dex 里 github.com = 0、api.github = 0（R8 把整段当死代码删掉）
+已配置 testowner：dex 里 testowner = 1、api.github.com = 1（功能编入）
+```
+
+这个设计是刻意的：**没配置就不该偷偷联网**，同时 dex 里不留无用的外链字符串。
+
+### 四、几个必须处理对的细节
+
+| 点 | 做法 |
+|---|---|
+| 7.0+ 私有目录不能直接给安装器 | 必须走 FileProvider 的 `content://` + `FLAG_GRANT_READ_URI_PERMISSION`，否则 `FileUriExposedException` |
+| Android 8.0+ 要「安装未知应用」权限 | `canRequestPackageInstalls()` 检测，没有就弹窗引导去 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`；少数 ROM 没这页，退回应用详情页 |
+| 半个 APK 会让安装器报「解析包错误」 | 下载完检查 `length() < 100KB` 判失败并删除 |
+| 下载目录会堆垃圾 | 每次下载前清空 `cache/update/` |
+| GitHub API 无 UA 返回 403 | 请求头带 `User-Agent: ZTCampus/{version}` |
+| ShareProvider 只放行白名单 | 扩展 `DIRS` 数组支持 `cache/update`，拒绝含 `/` 或 `..` 的路径段 |
+
+### 五、踩坑记录
+
+**写 Java 源码不要用 PowerShell。** 本轮两次把 `\n` 写成真换行导致字符串未闭合，
+另有中文被 GBK 搞坏。最后改用 Node 的 `fs.readFile/writeFile`（UTF-8 原生）才算稳。
+
+**`UpdateChecker` 尾部的 `parseLong` 被整体替换时误删。** 替换「从某个方法到文件末尾」这种大范围区块，
+很容易顺手切掉尾部的小工具方法。编译报 `找不到符号: 方法 parseLong(String)` 才发现。
+改这种地方要先用 `grep` 确认尾部还有哪些方法。
+
+### 六、验证
+
+```text
+单测            100 项全过（新增 UpdateCheckerTest 9 项）
+构建            release 853,950 B  SHA-256 171D70DC…FFA647  v2+v3
+                debug   1,010,256 B  SHA-256 D928F379…DBFBA6
+清单一致性      dex e2b9dd85… == sha256-0 e2b9dd85…
+占位符构建      dex 里 github.com = 0、api.github = 0
+配置后构建      dex 里 testowner = 1、api.github.com = 1
+```
+
+### 七、未做的事
+
+**1.9.14 没做真机 UI 验证。** 写交接时模拟器 adb 处于 `offline`
+（前一轮做断网测试反复关网卡把 adbd 弄死，重启 adb server 无效，需整机重启）。
+代码路径与产物都正常，但「弹窗→进度条→安装器」这条视觉链路**需要在真机上过一遍**。
+
+---
+## 3. 构建结果（截至 1.9.14）
 
 | 项 | 结果 |
 |---|---|
