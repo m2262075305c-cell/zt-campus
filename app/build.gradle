@@ -17,26 +17,42 @@ android {
 
     // 统一签名：debug 也用发布 keystore，这样 adb install -r 永远能覆盖安装，
     // 不会因为 debug/release 证书不同报 INSTALL_FAILED_UPDATE_INCOMPATIBLE，也不必再卸载清数据。
+    //
+    // 密钥不在仓库里（.tools/ 与 *.jks 均已 gitignore）。三种提供方式，按优先级：
+    //   1) 命令行：-Pandroid.injected.signing.store.file=... （CI 常用）
+    //   2) 本地文件：.tools/signing/ 下放 jks 与 password.txt（开发者本机）
+    //   3) 环境变量：ZTC_STORE_FILE / ZTC_STORE_PASSWORD / ZTC_KEY_ALIAS / ZTC_KEY_PASSWORD
+    //
+    // 找不到密钥时 signingConfig 为 null，release 构建会产出未签名包而不是报错失败，
+    // 这样 fork 本项目的人不用先准备密钥也能把代码编译起来。
     signingConfigs {
         release {
+            def envStore = System.getenv('ZTC_STORE_FILE')
+            def envPass  = System.getenv('ZTC_STORE_PASSWORD')
             def pwFile = rootProject.file('.tools/signing/password.txt')
-            storeFile rootProject.file('.tools/signing/zt-campus-release.jks')
-            storePassword pwFile.exists() ? pwFile.text.trim() : ''
-            keyAlias 'ztcampus'
-            keyPassword pwFile.exists() ? pwFile.text.trim() : ''
-            enableV1Signing true
-            enableV2Signing true
-            enableV3Signing true
+            def jksFile = envStore ? file(envStore)
+                    : rootProject.file('.tools/signing/zt-campus-release.jks')
+            if (jksFile.exists()) {
+                storeFile jksFile
+                storePassword (envPass ?: (pwFile.exists() ? pwFile.text.trim() : ''))
+                keyAlias (System.getenv('ZTC_KEY_ALIAS') ?: 'ztcampus')
+                keyPassword (System.getenv('ZTC_KEY_PASSWORD')
+                        ?: (envPass ?: (pwFile.exists() ? pwFile.text.trim() : '')))
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig signingConfigs.release
+            // 有密钥就用（保证 debug/release 可互相覆盖安装），没有就退回默认 debug 证书。
+            if (signingConfigs.release.storeFile != null) signingConfig signingConfigs.release
             applicationIdSuffix ''
         }
         release {
-            signingConfig signingConfigs.release
+            if (signingConfigs.release.storeFile != null) signingConfig signingConfigs.release
             // R8：去无用类/资源 + 混淆 + 优化；规则见 proguard-rules.pro。
             // 1.9.6 加固：原来 ui 包的 keep 规则保住了全部类名，混淆形同虚设，已收紧。
             minifyEnabled true
