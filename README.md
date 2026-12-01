@@ -31,6 +31,7 @@
 | **通讯录** | 同步本班同学名单与联系方式 |
 | **热水** | 查余额、开关热水设备（对接趣智校园） |
 | **快讯** | 学校发布的公告资讯 |
+| **应用内更新** | 检查新版本 → App 内下载 → 直接调起安装，不跳浏览器 |
 
 ### 登录方式
 
@@ -108,6 +109,17 @@ export ANDROID_HOME=/path/to/android-sdk   # Windows: set ANDROID_HOME=...
 ./gradlew :app:assembleRelease
 ```
 
+### 关于应用内更新（可选）
+
+App 内置了版本检查，但它需要一个仓库坐标才知道去哪查。在项目根目录建 `local.properties`：
+
+```properties
+updateOwner=你的GitHub用户名
+updateRepo=zt-campus
+```
+
+不配置时该功能**完全禁用**，不会发任何网络请求。详见 [应用内更新配置](docs/IN-APP-UPDATE.md)。
+
 ### 关于签名
 
 release 构建需要你自己的签名密钥。在 `app/build.gradle` 里配置，或命令行传入：
@@ -155,6 +167,7 @@ tools/selftest/    自建单测运行器（不依赖 Gradle test 任务）
 - [接口清单](docs/API-CENSUS.md) — 所有端点与实测状态
 - [验收记录](docs/VALIDATION.md) — 每个版本改了什么、为什么、怎么验的
 - [设计说明](docs/DESIGN.md) — 视觉与交互决策
+- [应用内更新配置](docs/IN-APP-UPDATE.md) — 发版后如何让老用户收到更新提示
 
 ---
 

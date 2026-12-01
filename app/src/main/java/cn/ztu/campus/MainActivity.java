@@ -88,6 +88,83 @@ public class MainActivity extends Activity {
         applyWindowInsets(root);
         switchTab(getIntent().getIntExtra("open_tab", 0));
         if (loggedIn()) refreshOnLaunch();
+        // 1.9.14：静默检查更新（24 小时节流，失败不打扰）。
+        // 不阻塞首屏：放在布局完成之后异步跑，网络慢也不影响使用。
+        checkUpdateOnLaunch();
+    }
+
+    /**
+     * App 内更新：后台下载 APK 到私有目录，完成后直接调起系统安装器。
+     * 全程不打开浏览器，界面上也不出现任何仓库地址。
+     */
+    private void startInAppUpdate(String version, String url) {
+        if (url == null || url.isEmpty()) {
+            android.widget.Toast.makeText(this, "暂时拿不到更新包，请稍后再试",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+        progress.setTitle("正在下载更新");
+        progress.setMessage("版本 " + version);
+        progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+        progress.setIndeterminate(false);
+        progress.setMax(100);
+        progress.setCancelable(false);
+        progress.show();
+
+        cn.ztu.campus.update.ApkUpdater.download(this, url, version,
+                new cn.ztu.campus.update.ApkUpdater.Progress() {
+                    @Override
+                    public void onProgress(int percent) {
+                        runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.setProgress(percent);
+                        });
+                    }
+
+                    @Override
+                    public void onReady(java.io.File apk) {
+                        runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.dismiss();
+                            cn.ztu.campus.update.ApkUpdater.install(MainActivity.this, apk);
+                        });
+                    }
+
+                    @Override
+                    public void onFailed(String reason) {
+                        runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.dismiss();
+                            android.widget.Toast.makeText(MainActivity.this,
+                                    "下载失败：" + reason, android.widget.Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+    }
+
+    /**
+     * 启动时检查是否有新版。全程静默：
+     * 网络失败、没有新版、节流期内 —— 都不产生任何界面变化。
+     * 只有确认有新版才弹一次窗，用户点「以后再说」后同一版本不再提示。
+     */
+    private void checkUpdateOnLaunch() {
+        try {
+            cn.ztu.campus.update.UpdateChecker.check(this, false, info -> {
+                if (info == null || isFinishing()) return;
+                // 更新提示属于次要信息：用户正在做别的事（比如刚进登录页）时不打断。
+                if (pages == null) return;
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("发现新版本 " + info.version)
+                        .setMessage("当前版本 " + cn.ztu.campus.BuildConfig.VERSION_NAME
+                                + "，可更新到 " + info.version + "。\n\n"
+                                + "下载完成后会直接调起安装，本地数据不会丢。")
+                        .setPositiveButton("立即更新", (d, w) ->
+                                startInAppUpdate(info.version, info.downloadUrl))
+                        .setNegativeButton("以后再说", (d, w) ->
+                                cn.ztu.campus.update.UpdateChecker.skipVersion(this, info.version))
+                        .show();
+            });
+        } catch (Throwable ignored) {
+            // 更新检查绝不能让 App 起不来。
+        }
     }
 
     /**

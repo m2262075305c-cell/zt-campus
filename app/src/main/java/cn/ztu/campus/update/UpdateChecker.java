@@ -1,0 +1,216 @@
+package cn.ztu.campus.update;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import cn.ztu.campus.BuildConfig;
+import cn.ztu.campus.data.LocalStore;
+
+/**
+ * 版本更新检查（1.9.14）。
+ *
+ * 数据源是 GitHub Releases API：`/repos/{owner}/{repo}/releases/latest`。
+ * 只读公开仓库，不需要 Token，也没有任何自有服务器——这是给个人项目用的最省事方案。
+ *
+ * 判定规则：
+ *   远端 tag_name 形如 `v1.9.14` → 解析成 versionName，与 BuildConfig.VERSION_NAME 比对。
+ *   不能只比字符串：`1.9.9` 与 `1.9.10` 按字典序会得出错误结论。
+ *   所以拆成数字数组逐段比较，段数不同时短的补 0。
+ *
+ * 网络失败、被墙、仓库改名、返回体异常——一律静默忽略，绝不打扰用户。
+ * 更新提示是「锦上添花」，不能因为它让 App 变卡或弹错误。
+ */
+public final class UpdateChecker {
+
+    /**
+     * 仓库坐标来自 BuildConfig（见 app/build.gradle 的 UPDATE_OWNER / UPDATE_REPO）。
+     * 仍是占位符时更新检查整体禁用——不会请求任何网络，也不会误导用户。
+     */
+    private static final String OWNER = BuildConfig.UPDATE_OWNER;
+    private static final String REPO = BuildConfig.UPDATE_REPO;
+    private static final boolean ENABLED = !"YOUR_GITHUB_NAME".equals(OWNER) && !OWNER.isEmpty();
+
+    private static final String API = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
+    private static final int TIMEOUT = 8000;
+    /** 两次检查的最小间隔：一天。避免每次冷启动都打 GitHub。 */
+    private static final long CHECK_TTL_MS = 24L * 60L * 60L * 1000L;
+    private static final String KEY_LAST_CHECK = "update_last_check";
+    private static final String KEY_SKIP_VERSION = "update_skip_version";
+
+    private UpdateChecker() {
+    }
+
+    /** 检查结果。remoteVersion 为空表示「没有可用的新版信息」。 */
+    public static final class Info {
+        public final String version;
+        public final String notes;
+        public final String downloadUrl;
+        public final String pageUrl;
+
+        Info(String version, String notes, String downloadUrl, String pageUrl) {
+            this.version = version;
+            this.notes = notes;
+            this.downloadUrl = downloadUrl;
+            this.pageUrl = pageUrl;
+        }
+    }
+
+    /** 回调在主线程执行；没有新版或检查失败时传 null。 */
+    public interface Callback {
+        void onResult(Info info);
+    }
+
+    /**
+     * 后台检查是否有新版。force=true 时忽略 24 小时节流（用户在「关于」里手动点检查）。
+     */
+    public static void check(final Context context, final boolean force, final Callback callback) {
+        final Context app = context.getApplicationContext();
+        final LocalStore store = new LocalStore(app);
+        final Handler ui = new Handler(Looper.getMainLooper());
+
+        if (!ENABLED) {
+            // 未配置仓库：直接返回，不发任何请求。
+            if (callback != null) ui.post(() -> callback.onResult(null));
+            return;
+        }
+
+        if (!force) {
+            long last = parseLong(store.getString(KEY_LAST_CHECK, "0"));
+            if (System.currentTimeMillis() - last < CHECK_TTL_MS) {
+                // 节流期内直接返回，避免冷启动多打一次网络。
+                if (callback != null) ui.post(() -> callback.onResult(null));
+                return;
+            }
+        }
+
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        worker.execute(() -> {
+            Info info = null;
+            try {
+                info = fetch();
+                store.putString(KEY_LAST_CHECK, String.valueOf(System.currentTimeMillis()));
+                // 用户点过「忽略这个版本」就不再提示，直到下次真正发新版。
+                if (info != null) {
+                    String skip = store.getString(KEY_SKIP_VERSION, "");
+                    if (skip.equals(info.version)) info = null;
+                }
+            } catch (Throwable ignored) {
+                // 静默：更新检查不该产生任何用户可见错误。
+            } finally {
+                worker.shutdown();
+            }
+            final Info result = info;
+            if (callback != null) ui.post(() -> callback.onResult(result));
+        });
+    }
+
+    /** 记住「这个版本用户不想更新」，下次不再提示同一版。 */
+    public static void skipVersion(Context context, String version) {
+        if (version == null || version.isEmpty()) return;
+        new LocalStore(context.getApplicationContext()).putString(KEY_SKIP_VERSION, version);
+    }
+
+    /** 打开下载页（优先直链 APK，没有就跳 Release 页面）。 */
+    public static void openDownload(Context context, Info info) {
+        if (info == null) return;
+        String url = info.downloadUrl != null && !info.downloadUrl.isEmpty()
+                ? info.downloadUrl : info.pageUrl;
+        if (url == null || url.isEmpty()) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Exception ignored) {
+            // 没有浏览器时什么都不做，不要崩。
+        }
+    }
+
+    // ───────────────────────── 网络 ─────────────────────────
+
+    private static Info fetch() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(API).openConnection();
+            conn.setConnectTimeout(TIMEOUT);
+            conn.setReadTimeout(TIMEOUT);
+            conn.setRequestMethod("GET");
+            // GitHub API 要求带 UA，否则返回 403。
+            conn.setRequestProperty("User-Agent", "ZTCampus/" + BuildConfig.VERSION_NAME);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            if (conn.getResponseCode() != 200) return null;
+
+            String body = readAll(conn.getInputStream());
+            JSONObject json = new JSONObject(body);
+            String tag = json.optString("tag_name", "");
+            String remoteVersion = normalizeVersion(tag);
+            if (remoteVersion.isEmpty()) return null;
+            if (!isNewer(remoteVersion, BuildConfig.VERSION_NAME)) return null;
+
+            String notes = json.optString("body", "");
+            String pageUrl = json.optString("html_url", "");
+            String apkUrl = pickApk(json.optJSONArray("assets"));
+            return new Info(remoteVersion, notes, apkUrl, pageUrl);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 从 assets 里找 .apk 的下载直链；没有就返回空串。 */
+    private static String pickApk(JSONArray assets) {
+        if (assets == null) return "";
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name", "");
+            if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) continue;
+            String url = asset.optString("browser_download_url", "");
+            if (!url.isEmpty()) return url;
+        }
+        return "";
+    }
+
+    private static String readAll(InputStream in) throws Exception {
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    // ───────────────────────── 版本比较 ─────────────────────────
+
+    // 版本比较已抽到 VersionCompare（零 Android 依赖，可被 selftest 单测覆盖）。
+    static boolean isNewer(String a, String b) {
+        return VersionCompare.isNewer(a, b);
+    }
+
+    static String normalizeVersion(String tag) {
+        return VersionCompare.normalize(tag);
+    }
+
+    private static long parseLong(String s) {
+        try {
+            return Long.parseLong(s.trim());
+        } catch (Exception ignored) {
+            return 0L;
+        }
+    }
+}

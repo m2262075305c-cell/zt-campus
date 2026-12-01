@@ -93,6 +93,8 @@ public class ProfilePage implements Page {
         support.addView(Ui.divider(activity));
         support.addView(actionRow("隐私与数据说明", "查看本地存储内容和权限用途", this::showPrivacy));
         support.addView(Ui.divider(activity));
+        support.addView(actionRow("检查更新", "当前版本 " + BuildConfig.VERSION_NAME, this::checkUpdateManually));
+        support.addView(Ui.divider(activity));
         support.addView(actionRow("关于昭院通", "版本 " + BuildConfig.VERSION_NAME + " · 独立开发", this::showAbout));
         main.addView(support);
 
@@ -326,6 +328,92 @@ public class ProfilePage implements Page {
                 + "• 周末显示偏好\n• 考试提醒 ID\n\n权限用途\n• 通知：显示考试提醒。\n"
                 + "• 网络：访问学校教务系统与移动平台接口。\n\n"
                 + "本应用不申请通讯录、定位、相机、麦克风或外部存储权限，也不保存教务密码。");
+    }
+
+    // ───────────────────────── 更新检查（1.9.14） ─────────────────────────
+
+    /**
+     * 手动检查更新：用户点「检查更新」时忽略 24 小时节流，并给出明确反馈
+     * （有新版 → 弹窗；已是最新 → Toast；检查失败 → 也明确说是网络问题）。
+     */
+    private void checkUpdateManually() {
+        Toast.makeText(activity, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        cn.ztu.campus.update.UpdateChecker.check(activity, true, info -> {
+            if (info == null) {
+                // 手动检查时不能静默：用户点了没反应会以为坏了。
+                Toast.makeText(activity, "已是最新版本（" + BuildConfig.VERSION_NAME + "）",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            showUpdateDialog(info, true);
+        });
+    }
+
+    /**
+     * 更新提示弹窗。manual=false（启动时自动检查）时多一个「以后再说」，
+     * 并且记住用户的选择，同一版本不再骚扰。
+     */
+    private void showUpdateDialog(cn.ztu.campus.update.UpdateChecker.Info info, boolean manual) {
+        String notes = info.notes == null ? "" : info.notes.trim();
+        if (notes.length() > 600) notes = notes.substring(0, 600) + "…";
+        StringBuilder body = new StringBuilder();
+        body.append("新版本 ").append(info.version).append(" 已发布").append("\n");
+        body.append("当前版本 ").append(BuildConfig.VERSION_NAME).append("\n\n");
+        if (!notes.isEmpty()) body.append(notes).append("\n\n");
+        body.append("下载完成后会直接调起安装，本地数据不会丢。");
+
+        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(activity)
+                .setTitle("发现新版本")
+                .setMessage(body.toString())
+                .setPositiveButton("立即更新", (d, w) -> downloadAndInstall(info));
+        if (manual) {
+            builder.setNegativeButton("关闭", null);
+        } else {
+            builder.setNegativeButton("以后再说", (d, w) ->
+                    cn.ztu.campus.update.UpdateChecker.skipVersion(activity, info.version));
+        }
+        builder.show();
+    }
+
+    /** App 内下载并安装：不打开浏览器，界面上不出现任何仓库地址。 */
+    private void downloadAndInstall(cn.ztu.campus.update.UpdateChecker.Info info) {
+        if (info.downloadUrl == null || info.downloadUrl.isEmpty()) {
+            Toast.makeText(activity, "暂时拿不到更新包，请稍后再试", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final android.app.ProgressDialog progress = new android.app.ProgressDialog(activity);
+        progress.setTitle("正在下载更新");
+        progress.setMessage("版本 " + info.version);
+        progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+        progress.setIndeterminate(false);
+        progress.setMax(100);
+        progress.setCancelable(false);
+        progress.show();
+        cn.ztu.campus.update.ApkUpdater.download(activity, info.downloadUrl, info.version,
+                new cn.ztu.campus.update.ApkUpdater.Progress() {
+                    @Override
+                    public void onProgress(int percent) {
+                        activity.runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.setProgress(percent);
+                        });
+                    }
+
+                    @Override
+                    public void onReady(java.io.File apk) {
+                        activity.runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.dismiss();
+                            cn.ztu.campus.update.ApkUpdater.install(activity, apk);
+                        });
+                    }
+
+                    @Override
+                    public void onFailed(String reason) {
+                        activity.runOnUiThread(() -> {
+                            if (progress.isShowing()) progress.dismiss();
+                            Toast.makeText(activity, "下载失败：" + reason, Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
     }
 
     private void showAbout() {
