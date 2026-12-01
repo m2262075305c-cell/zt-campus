@@ -1,7 +1,12 @@
 # 上传到 GitHub 的完整步骤
 
-> 仓库已在本地初始化并完成首个提交（commit `8bd1187`，145 个文件）。
+> 仓库已在本地初始化，当前 **7 个提交、155 个文件、约 3.3 MB**（分支 `main`，**未配置 remote**）。
 > 下面从「建远程仓库」开始，到「发布第一个 Release」。
+>
+> **2026-12-01 上传前复查补做的两件事**（都已入库，无需你再操作）：
+> 1. 三张登录态截图曾带着真实姓名、班级、专业与真实成绩，已按区域高斯模糊脱敏；
+> 2. 历史提交里 `JwxtClient.java` 的注释与 `VALIDATION.md` 曾出现真实姓名，
+>    已用 `git filter-branch` 重写全部 7 个提交清除（提交哈希已变，见下方「七、常见问题」）。
 
 ---
 
@@ -9,7 +14,8 @@
 
 | 项 | 状态 |
 |---|---|
-| 真实姓名/学号/教师名 | 已从 22 个文件清理，替换为 `某同学` / `202500000001` / `某教师` |
+| 真实姓名/学号/教师名 | 已从 22 个文件清理，替换为 `某同学` / `202500000001` / `某教师`；**2026-12-01 又清了一轮**（注释里的真名 + 3 张截图 + 历史重写） |
+| 截图脱敏 | `docs/screenshots` 下 7 张：未登录态 2 张本就干净；`v191-profile` / `v191-home` / `v191-grades` 已模糊姓名与成绩；课表、考试页无个人信息 |
 | 签名密钥 | `.tools/`、`*.jks`、`*password*.txt` 全部 gitignore，**未被提交** |
 | 真实抓包 | `_dump_*/` 已排除（含 `remote_cache.xml`、真实课表） |
 | 构建产物 | `build/`、`artifacts/`、`*.apk` 已排除 |
@@ -96,6 +102,7 @@ git push -u origin main
 - [ ] **没有** `_dump_` 开头的目录
 - [ ] README 正常显示（中文不乱码）
 - [ ] 截图能正常加载
+- [ ] 截图里**看不到**真实姓名、班级、成绩（缩小看一遍，模糊块要在）
 
 如果发现漏传的敏感文件，**立刻**执行：
 
@@ -116,8 +123,8 @@ git push
 APK 没有进仓库（`artifacts/` 已忽略），但可以挂在 Release 上——这是标准做法。
 
 1. 打开 `https://github.com/你的用户名/zt-campus/releases/new`
-2. **Choose a tag** 输入 `v1.9.13` → 点 **Create new tag**
-3. **Release title** 填 `昭院通 1.9.13`
+2. **Choose a tag** 输入 `v1.9.16` → 点 **Create new tag**
+3. **Release title** 填 `昭院通 1.9.16`
 4. **Describe this release** 可以写：
 
 ```markdown
@@ -130,14 +137,14 @@ APK 没有进仓库（`artifacts/` 已忽略），但可以挂在 Release 上—
 - 通讯录、热水、校园快讯
 
 ### 安装
-下载 `ZTCampus-1.9.13.apk`，允许「未知来源」安装。
+下载 `ZTCampus-1.9.16.apk`，允许「未知来源」安装。
 
 首次打开需登录（未登录无法浏览任何页面）。
 
 > 注意：学校移动平台仅支持 HTTP，请勿在公共 WiFi 下登录。
 ```
 
-5. 点 **Attach binaries** → 选择 `D:\学习项目\zt-campus\artifacts\ZTCampus-1.9.13.apk`
+5. 点 **Attach binaries** → 选择 `artifacts/ZTCampus-1.9.16.apk`（854,291 字节）
 6. 点 **Publish release**
 
 同学就能在 Release 页面直接下载安装了。
@@ -202,6 +209,18 @@ git push -u origin main
 
 **Q: 中文显示乱码**
 检查文件编码必须是 UTF-8。本项目所有文件已确认是 UTF-8。
+
+**Q: 本地的提交哈希和 HANDOFF 文档里写的不一样**
+2026-12-01 为了从**历史**里清掉真实姓名，跑过 `git filter-branch`，7 个提交全部被重写，
+哈希因此改变（`8bd1187` → `9b5ba9b` 这种）。**内容是同一份代码**加一处注释脱敏，
+不是分叉。当时还没配 remote，所以不涉及任何远程同步问题。
+若要再次清理历史，注意 `filter-branch` 会留下 `refs/original/*` 备份引用，
+必须 `git update-ref -d` + `git reflog expire --expire=now --all` + `git gc --prune=now`
+才真正删掉旧对象（否则 `git push` 仍可能把旧 blob 带上去）。
+
+**Q: 截图脱敏后还能看出是哪个页面吗**
+能。只模糊了姓名/班级/成绩这类个人数据，页面结构、配色、组件全部保留，
+README 里的效果图观感不受影响。重新截干净图会更好——用测试账号登录后截图即可。
 
 **Q: 别人 clone 后编译不过**
 本项目零第三方依赖，只需要 JDK 17 + Android SDK。
