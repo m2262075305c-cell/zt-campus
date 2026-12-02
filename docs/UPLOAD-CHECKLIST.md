@@ -1,6 +1,6 @@
 # 上传文件清单
 
-> 生成于 2026-12-02 08:10，对应 **1.9.16 / versionCode 47**，分支 `main`（8 个提交）。
+> 生成于 2026-12-02 08:10，对应 **1.9.16 / versionCode 47**，分支 `main`（9 个提交）。
 > 这份清单回答一件事：**哪些文件该进 GitHub 仓库、哪些不该、哪些要单独挂 Release。**
 
 ---
@@ -200,8 +200,8 @@ git ls-files | findstr /I ".jks .keystore password local.properties"
 git ls-files | findstr /I "_dump_"
 
 # 4. 确认提交数与体积
-git rev-list --count main          # 期望 8
-git count-objects -vH              # size-pack 期望 ~3.3 MiB
+git rev-list --count main          # 期望 9
+git count-objects -vH              # size-pack 期望 ~3.2 MiB
 
 # 5. 确认 remote 还没配（配了就是重复操作）
 git remote -v
