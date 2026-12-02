@@ -23,10 +23,9 @@ public class ApiConfig {
     public static final String JWXT_SSO_URL =
             cn.ztu.campus.security.SecureStrings.s(4)
                     + cn.ztu.campus.security.SecureStrings.s(5)
-                    + java.net.URLEncoder.encode(
+                    + UrlEncode.encode(
                             cn.ztu.campus.security.SecureStrings.s(3)
-                                    + cn.ztu.campus.security.SecureStrings.s(6),
-                            java.nio.charset.StandardCharsets.UTF_8);
+                                    + cn.ztu.campus.security.SecureStrings.s(6));
     public static final String JWXT_HOME = cn.ztu.campus.security.SecureStrings.s(3) + "/";
 
     /*

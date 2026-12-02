@@ -3426,10 +3426,105 @@ PII 八类复扫   手机号 / 真实学号 / 班级ID / 密钥 / 同学姓名 /
 
 ---
 
-## 3. 构建结果（截至 1.9.17）
+## 2.47 版本 1.9.19：修复 Android 12 启动必崩（P0，2026-12-02）
+
+### 一、现象
+
+1.9.17（及此前所有版本）在 **Android 12 / API 31-32** 上点图标秒退，
+窗口都没画出来。模拟器（Android 15）测不出来，所以一直没暴露。
+
+真机日志（HONOR JLH-AN00 / MagicUI 6.1.0）：
+
+```text
+FATAL EXCEPTION: main
+java.lang.NoSuchMethodError: No static method encode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String;
+  in class Ljava/net/URLEncoder;
+    at o.b.a(Unknown Source:2)
+    at o.c.<clinit>(Unknown Source:24)
+    at cn.ztu.campus.MainActivity.loggedIn(Unknown Source:0)
+    at cn.ztu.campus.MainActivity.onCreate(Unknown Source:122)
+```
+
+### 二、根因
+
+`ApiConfig.JWXT_SSO_URL` 是 static final 字段：
+
+```java
+// 1.9.18 及之前
+java.net.URLEncoder.encode(SecureStrings.s(3) + SecureStrings.s(6),
+                           java.nio.charset.StandardCharsets.UTF_8);
+```
+
+但 `URLEncoder.encode(String, Charset)` 是 **API 33** 才加入的重载。
+本项目 minSdk 26，在 API 31/32 上这个方法根本不存在，抛 `NoSuchMethodError`。
+
+三个叠加因素让它变成 P0：
+
+1. **写在静态字段里**：类一初始化就执行，`loggedIn()` 第一次碰 `ApiConfig` 即触发；
+2. **NoSuchMethodError 是 Error 不是 Exception**：外层 `catch (Exception)` 抓不到；
+3. **发生在 onCreate 早期**：窗口还没画就崩，连错误提示都弹不出来。
+
+**谁引入的**：git 溯源显示这个调用从 1.9.13 首个公开版本就存在（提交 fe8784f），
+并非 1.9.17 引入。1.9.17 只是第一次被广泛安装到 Android 12 真机上而已。
+
+### 三、修复
+
+新增兼容层 `net/UrlEncode.java`：
+
+```java
+public static String encode(String value) {
+    try {
+        return URLEncoder.encode(value == null ? "" : value, "UTF-8");
+    } catch (UnsupportedEncodingException exc) {
+        throw new AssertionError("UTF-8 not supported", exc);
+    }
+}
+```
+
+`encode(String, String)` 自 **API 1** 就存在，全版本兼容。
+`ApiConfig.JWXT_SSO_URL` 改用 `UrlEncode.encode()`。
+
+**全仓扫描确认**：这是唯一一处 Charset 重载；其余 URLEncoder 调用都是
+`encode(String)`（API 1，安全）或已用 `"UTF-8"`。
+
+### 四、验证（Android 12 模拟器，API 32）
+
+| 版本 | 结果 |
+|---|---|
+| 1.9.17 | **100% 崩溃**，堆栈与用户日志逐行一致（`NoSuchMethodError: URLEncoder.encode(String, Charset)`） |
+| 1.9.19 | 进程存活，正常进入登录页，**零崩溃日志** |
+
+另做 dex 级验证：`dexdump -d classes.dex` 里所有
+`URLEncoder.encode` 调用签名均为单参数，
+**不存在** `encode:(Ljava/lang/String;Ljava/nio/charset/Charset;)`。
+
+单测从 125 → **130 项全过**（新增 UrlEncodeTest 5 项）。
+
+### 五、为什么之前没发现
+
+测试矩阵只覆盖了 Android 15（API 35）模拟器。minSdk 26 却从没在
+API 26/31/32 上跑过。**lintVitalRelease 没有拦住 NewApi**：
+该调用写在 static final 字段初始化里，R8 内联后变成方法引用，
+lint 在 release 构建路径上没报出来。
+
+### 六、后续要求（写进流程）
+
+1. **发版前必须在 Android 12 模拟器启动一次**，只看 Android 15 不够。
+2. 新增 API 调用时确认 minSdk：Charset 重载、`URLDecoder.decode(String, Charset)`
+   都是 API 33；`String.isBlank()` 等是 API 30。
+3. 静态初始化块里不放可能抛 Error 的调用。
+4. 检查 lintVitalRelease 是否真的在跑，NewApi 告警是否被压制。
+
+---
+
+## 3. 构建结果（截至 1.9.19）
 
 | 项 | 结果 |
 |---|---|
+| `release.ps1`（1.9.19） | 完成；APK 版本 50 / 1.9.19；清单复核 dex `c006ee21…` == 清单 `sha256-0` |
+| 签名包（1.9.19） | `artifacts/ZTCampus-1.9.19.apk` 1,064,750 B；SHA-256 `7BC08D55…945F`；v2=v3=true |
+| 单测（1.9.19） | `OK (130 tests)`（新增 UrlEncodeTest 5 项） |
+| **Android 12 崩溃复现与修复** | API 32 模拟器：1.9.17 100% 崩（NoSuchMethodError），1.9.19 进程存活、零崩溃（§2.47） |
 | `release.ps1`（1.9.17） | 完成；APK 版本 48 / 1.9.17；清单复核 dex `d91689a7…` == 清单 `sha256-0` |
 | 签名包（1.9.17） | `artifacts/ZTCampus-1.9.17.apk` 854,370 B；`-debug.apk` 985,805 B；SHA-256 release `769DA89D…CF551E` / debug `D2C2675E…B9E44F`；v2=v3=true v1=false |
 | 安全复查（1.9.17） | PII 八类复扫全干净；7 张截图人眼复核；通讯录越权加客户端限制（§2.46） |
@@ -3723,4 +3818,3 @@ selfcheck 的闹钟已 `cancel`、selfcheck 通知已 `cancelAll`、提醒提前
 1.9.1 → 1.8.2 阶段：设备上装的是 `artifacts/ZTCampus-1.8.2.apk`（release，同一把发布密钥，`-r -d` 覆盖，未卸载），
 `firstInstallTime` 仍是 `2026-11-28 20:58:39`，`lastUpdateTime=2026-11-29 18:18:35`；
 `v182-*` 五帧即在该包上拍摄。`.tmp\re181`、`.tmp\res181`、`.tmp\jtmp`、`.tmp\rollback` 反编译与截图中间产物用完已清。
-
