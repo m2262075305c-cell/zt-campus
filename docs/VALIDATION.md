@@ -3517,10 +3517,105 @@ lint 在 release 构建路径上没报出来。
 
 ---
 
-## 3. 构建结果（截至 1.9.19）
+## 2.48 版本 1.9.20：热水功能按源码重做（2026-12-02）
+
+### 一、问题
+
+用户反馈"热水功能依然有 bug"。根因是 **1.9.18 那批热水功能全部按方法名猜的**，
+没有对照源码。涉及端点、参数集、请求头、响应字段、金额单位、data 结构六处。
+
+### 二、源码核对结果
+
+基准：`quzhi-campus-third-party-4.0.0/android_hotwater/app/src/main/java/cn/qzxy/hotwater/`
+
+完整对照表见 `docs/HOTWATER-PROTOCOL.md`（含源码行号）。
+
+**修正的 7 条端点**（1.9.18 写的全是错的）：
+
+| 功能 | 1.9.18（错） | 1.9.20（源码行号） |
+|---|---|---|
+| 开阀结果 | `/order/tcpDevice/query/rateOrder/openResult` | `/order/tcpDevice/query/downRateResult`（141） |
+| 关阀结果 | `/order/tcpDevice/query/rateOrder/closeResult` | `/order/tcpDevice/closeOrder/result/query`（149） |
+| 消费结果 | `/order/tcpDevice/query/rateOrder/consumeResult` | `/order/consumeOrder/result/query`（153） |
+| 消息列表 | `/message/list` | `/project/push/list`（157） |
+| 充值档位 | `/recharge/list/config` | `/settlement/recharge/package/list`（55） |
+| 改密码 | `/user/update/password` | `/user/password/update`（88） |
+| 换绑手机 | `/user/update/phone` | `/user/phone/update`（85） |
+
+**服务端实测验证**（GET 探测）：
+
+```text
+/project/push/list                 → success:true, errorCode:0, data:[]      路由正确
+/message/list                      → success:false, errorCode:-2 网络出错了   路由不存在
+/settlement/recharge/package/list  → success:false, errorCode:1 缺少参数     路由正确
+```
+
+**关键**：服务端对未知 GET 路径返回业务错误（errorCode:-2）而不是 404，
+所以错误路径不会"报错"，而是解析空 data 后显示成"暂无数据"——
+这就是用户看到的"有 bug 但看不出哪错"。
+
+**参数集**：`accountFields`（92 行）用 telPhone（大写 P）且 version 固定 6.5.28，
+与 `baseQuery`（287 行）的 telephone 不同。充值另用 `RechargeProtocol.auth`（30 行）。
+
+**请求头**：源码对 `/project/info/triple`、`/account/info` 等加
+`Config-Project` / `Config-Keys`（301-312 行），1.9.18 没加。
+
+**成功判据**：源码 `requireSuccessfulResponse`（232 行）判 `success` 与 `errorCode`。
+1.9.18 的四个页面都没做这个检查，服务端返回失败也照样解析。
+
+**响应字段**：
+
+| 项 | 源码 | 1.9.18 的错 |
+|---|---|---|
+| 账单 | `data` 可为数组或 {list}/{records}；条目可能包 `consumeBillDTO`；金额在 `consumeMoney` | 只认 {list}；金额除以 1000（**源码是元**） |
+| 消息 | `data` 直接是数组；字段 `pushTitle`/`pushTime`/`pushContent` | 认 {list}；用 title/createTime |
+| 充值档位 | `data` 直接是数组；字段 `typeId`/`amount`/`givenMoney` | 认 {list}；金额除以 1000 |
+| 绑定 | 权威设备码取服务端 `snCode`/`deviceSnCode` | 直接用客户端传入的 |
+
+**开/关阀流程**：源码是 open → 深度查找 orderNo → **轮询 openResult 5 次×2 秒** →
+判 success+errorCode=0+state=1+result=0；关阀轮询 closeResult 5 次×600ms。
+1.9.19 只发一次请求、把 data 当订单号，既拿不到正确 orderNo 也不确认结果，
+表现就是"点了没反应"。1.9.20 按源码重写。
+
+### 三、另外两个 bug
+
+1. **runBusy 防重复点击失效**：写的是 `if (running)`，但 running 从未赋值，
+   连点会并发发多个开/关阀请求。已修为 `if (busy)`。
+2. **openResult 签名**：源码是 `openResult(config, orderNo)`，1.9.18 写成了单参数。
+
+### 四、验证
+
+单测从 130 → **151 项全过**（新增 HotWaterPolicyTest 21 项）。
+
+新增 `data/HotWaterPolicy.java`：把源码的解析规则抽成纯逻辑类
+（成功判据、账单/消息/档位数组、金额单位、绑定校验），可 JVM 单测。
+
+```text
+data 类型        账单可数组可对象；消息/档位直接是数组
+金额单位        consumeMoney 是元（1.50 显示 1.50，不是 0.0015）
+消息字段        pushTitle / pushTime / pushContent（不是 title / createTime）
+绑定            权威设备码取服务端 snCode/deviceSnCode，取不到就拒绝
+成功判据        success 必须为 true 且 errorCode 为 0
+```
+
+模拟器（Android 12 / API 32）：1.9.20 启动正常、热水页正常打开、无崩溃。
+
+### 五、规则
+
+**热水相关的端点、参数、请求头、响应字段，一律以源码为准，不允许按方法名推测。**
+改协议前先查 `docs/HOTWATER-PROTOCOL.md`（带源码行号），改完同步更新它。
+
+---
+
+## 3. 构建结果（截至 1.9.20）
 
 | 项 | 结果 |
 |---|---|
+| `release.ps1`（1.9.20） | 完成；APK 版本 51 / 1.9.20；清单复核 dex `b06da43a…` == 清单 `sha256-0` |
+| 签名包（1.9.20） | `artifacts/ZTCampus-1.9.20.apk`；SHA-256 见 artifacts |
+| 单测（1.9.20） | `OK (151 tests)`（新增 HotWaterPolicyTest 21 项） |
+| **热水端点服务端核对** | 11 个源码端点全部 HTTP 200 且 errorCode 语义正确；瞎编路径返回 errorCode:-2（§2.48） |
+| **Android 12 验证** | API 32 模拟器：启动正常、热水页打开正常、无崩溃 |
 | `release.ps1`（1.9.19） | 完成；APK 版本 50 / 1.9.19；清单复核 dex `c006ee21…` == 清单 `sha256-0` |
 | 签名包（1.9.19） | `artifacts/ZTCampus-1.9.19.apk` 1,064,750 B；SHA-256 `7BC08D55…945F`；v2=v3=true |
 | 单测（1.9.19） | `OK (130 tests)`（新增 UrlEncodeTest 5 项） |

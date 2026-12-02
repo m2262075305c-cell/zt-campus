@@ -232,13 +232,12 @@ public class HotWaterApi {
         return getJson(cn.ztu.campus.security.SecureStrings.s(29), q);
     }
 
-    /** 开阀结果（开阀后轮询，直到成功或超时）。 */
-    public static JSONObject openResult(HotWaterConfig c) {
-        Map<String, String> form = buildForm(c, null);
-        return postFormJson(cn.ztu.campus.security.SecureStrings.s(47), form);
+    /** 开阀结果：源码 openResult(config, orderNo) → /order/tcpDevice/query/downRateResult。 */
+    public static JSONObject openResult(HotWaterConfig c, String orderNo) {
+        return postFormJson(cn.ztu.campus.security.SecureStrings.s(47), buildForm(c, orderNo));
     }
 
-    /** 关阀结果。 */
+    /** 关阀结果：源码 closeResult(config, orderNo) → /order/tcpDevice/closeOrder/result/query。 */
     public static JSONObject closeResult(HotWaterConfig c, String orderNo) {
         return postFormJson(cn.ztu.campus.security.SecureStrings.s(48), buildForm(c, orderNo));
     }
@@ -250,50 +249,120 @@ public class HotWaterApi {
 
     /* ---------------- 1.9.18 补齐：消息 / 账户 ---------------- */
 
-    /** 消息列表（公告、系统通知）。 */
+    /**
+     * 源码 accountFields(c)：projectId/userId/accountId/loginCode/telPhone/phoneSystem/version(6.5.28)。
+     * 注意是 telPhone（大写 P），version 固定 6.5.28。
+     */
+    private static Map<String, String> accountFields(HotWaterConfig c) {
+        Map<String, String> q = new LinkedHashMap<>();
+        q.put("projectId", String.valueOf(c.projectId));
+        q.put("userId", String.valueOf(c.userId));
+        q.put("accountId", String.valueOf(c.accountId));
+        q.put("loginCode", c.loginCode);
+        q.put("telPhone", c.telephone);
+        q.put("phoneSystem", "android");
+        q.put("version", "6.5.28");
+        return q;
+    }
+
+    /** 消息列表：源码 baseQuery + telephone + phoneSystem。 */
     public static JSONObject messageList(HotWaterConfig c) {
         Map<String, String> q = baseQuery(c);
+        q.put("telephone", c.telephone);
         q.put("phoneSystem", "android");
-        q.put("version", c.version);
         return getJson(cn.ztu.campus.security.SecureStrings.s(50), q);
     }
 
-    /** 项目信息（名称/客服/公告开关）。 */
+    /**
+     * 项目信息：源码 accountFields + telephone，并带 accountHeaders。
+     * 端点 /project/info/triple 是官方明确要加 Config-Project/Config-Keys 的三个之一。
+     */
     public static JSONObject projectInfo(HotWaterConfig c) {
-        Map<String, String> q = baseQuery(c);
+        Map<String, String> q = accountFields(c);
         q.put("telephone", c.telephone);
-        return getJson(cn.ztu.campus.security.SecureStrings.s(51), q);
+        return getJsonWithAccount(cn.ztu.campus.security.SecureStrings.s(51), q, String.valueOf(c.projectId));
     }
 
-    /** 账户信息（余额/状态/绑定手机）。 */
+    /** 账户信息：源码 accountFields + telephone，并带 accountHeaders。 */
     public static JSONObject accountInfo(HotWaterConfig c) {
-        Map<String, String> q = baseQuery(c);
+        Map<String, String> q = accountFields(c);
         q.put("telephone", c.telephone);
-        return getJson(cn.ztu.campus.security.SecureStrings.s(52), q);
+        return getJsonWithAccount(cn.ztu.campus.security.SecureStrings.s(52), q, String.valueOf(c.projectId));
     }
 
-    /* ---------------- 1.9.18 补齐：充值（只查询，不提交扣款） ---------------- */
+    /* ---------------- 充值（只查询，不提交扣款）---------------- */
 
-    /** 充值档位列表。**只读**：不创建订单、不发起支付。 */
-    public static JSONObject rechargeOptions(HotWaterConfig c) {
-        Map<String, String> q = baseQuery(c);
+    /**
+     * 源码 RechargeProtocol.auth(config)：8 个字段，version 固定 6.5.28。
+     * 注意这里不是 baseQuery —— 源码明确用 auth()，字段更少且没有 orderNo 之类。
+     */
+    private static Map<String, String> rechargeAuth(HotWaterConfig c) {
+        Map<String, String> q = new LinkedHashMap<>();
+        q.put("projectId", String.valueOf(c.projectId));
+        q.put("accountId", String.valueOf(c.accountId));
+        q.put("userId", String.valueOf(c.userId));
+        q.put("telephone", c.telephone);
+        q.put("telPhone", c.telephone);
+        q.put("loginCode", c.loginCode);
         q.put("phoneSystem", "android");
-        q.put("version", c.version);
-        return getJson(cn.ztu.campus.security.SecureStrings.s(55), q);
+        q.put("version", "6.5.28");
+        return q;
+    }
+
+    /** 支付方式（源码 rechargeOptions → /settlement/recharge/pay/mode）。 */
+    public static JSONObject rechargeOptions(HotWaterConfig c) {
+        return getJson(cn.ztu.campus.security.SecureStrings.s(55), rechargeAuth(c));
+    }
+
+    /** 充值档位（源码 rechargePackages → /settlement/recharge/package/list）。 */
+    public static JSONObject rechargePackages(HotWaterConfig c) {
+        return getJson(cn.ztu.campus.security.SecureStrings.s(56), rechargeAuth(c));
     }
 
     /**
-     * 充值单查询。
-     *
-     * <p><b>刻意不实现 createRecharge</b>：那会创建真实支付订单并可能扣款。
-     * 充值属于资金操作，应由用户在学校/趣智官方渠道完成，本 App 只展示档位与历史单状态。</p>
+     * 刻意不实现 createRecharge：那会创建真实支付订单并可能扣款。
+     * 充值属于资金操作，由用户在学校/趣智官方渠道完成，本 App 只读展示。
      */
-    public static JSONObject rechargeOrderQuery(HotWaterConfig c, String orderNo) {
-        Map<String, String> q = baseQuery(c);
-        q.put("orderNo", orderNo);
-        q.put("phoneSystem", "android");
-        q.put("version", c.version);
-        return getJson(cn.ztu.campus.security.SecureStrings.s(57), q);
+
+    /* ---------------- 响应字段深度查找（源码 HotWaterPayload.findNestedValue）---------------- */
+
+    /** 在 JSONObject/JSONArray 里递归找第一个非 null 的 key。 */
+    public static Object findNestedValue(Object value, String keyName) {
+        if (value instanceof org.json.JSONObject) {
+            org.json.JSONObject o = (org.json.JSONObject) value;
+            if (o.has(keyName) && !o.isNull(keyName)) return o.opt(keyName);
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                Object found = findNestedValue(o.opt(it.next()), keyName);
+                if (found != null) return found;
+            }
+        } else if (value instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) value;
+            for (int i = 0; i < a.length(); i++) {
+                Object found = findNestedValue(a.opt(i), keyName);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** 源码 isConfirmedOpenResult：success + errorCode=0 + data.state=1 + data.result=0。 */
+    public static boolean isOpenConfirmed(JSONObject payload, String expectedOrderNo) {
+        if (payload == null) return false;
+        JSONObject data = payload.optJSONObject("data");
+        if (data == null) return false;
+        String responseOrderNo = textOf(data.opt("orderNo"));
+        if (responseOrderNo.isEmpty()) return false;
+        if (expectedOrderNo != null && !expectedOrderNo.isEmpty() && !expectedOrderNo.equals(responseOrderNo)) return false;
+        if (!payload.optBoolean("success", false)) return false;
+        if (!payload.has("errorCode") || payload.isNull("errorCode") || payload.optInt("errorCode", -1) != 0) return false;
+        if (!data.has("state") || data.isNull("state") || data.optInt("state", Integer.MIN_VALUE) != 1) return false;
+        if (!data.has("result") || data.isNull("result") || data.optInt("result", Integer.MIN_VALUE) != 0) return false;
+        return true;
+    }
+
+    private static String textOf(Object v) {
+        return v == null ? "" : String.valueOf(v).trim();
     }
 
     /* ---------------- 内部工具 ---------------- */
@@ -407,7 +476,15 @@ public class HotWaterApi {
 
     /* ---------------- HTTP ---------------- */
 
+    /** 源码 accountHeaders：这几个账户类端点必须带 Config-Project / Config-Keys。 */
+    private static final String CONFIG_KEYS =
+            "module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config";
+
     private static String get(String endpoint, Map<String, String> query) {
+        return get(endpoint, query, false);
+    }
+
+    private static String get(String endpoint, Map<String, String> query, boolean accountHeaders) {
         StringBuilder url = new StringBuilder(BASE_URL).append(endpoint);
         if (query != null && !query.isEmpty()) {
             url.append('?');
@@ -418,7 +495,20 @@ public class HotWaterApi {
                 first = false;
             }
         }
-        return request("GET", url.toString(), null, "application/x-www-form-urlencoded;charset=UTF-8");
+        return request("GET", url.toString(), null, "application/x-www-form-urlencoded;charset=UTF-8",
+                accountHeaders ? String.valueOf(c_projectId) : null);
+    }
+
+    /** 供 accountHeaders 使用的临时 projectId（调用 getJsonWithAccount 前设置）。 */
+    private static String c_projectId = "";
+
+    private static JSONObject getJsonWithAccount(String endpoint, Map<String, String> query, String projectId) {
+        c_projectId = projectId;
+        try {
+            return parse(get(endpoint, query, true));
+        } finally {
+            c_projectId = "";
+        }
     }
 
     private static String postForm(String endpoint, Map<String, String> form) {
@@ -431,10 +521,10 @@ public class HotWaterApi {
                 first = false;
             }
         }
-        return request("POST", BASE_URL + endpoint, body.toString(), "application/x-www-form-urlencoded;charset=UTF-8");
+        return request("POST", BASE_URL + endpoint, body.toString(), "application/x-www-form-urlencoded;charset=UTF-8", null);
     }
 
-    private static String request(String method, String url, String body, String contentType) {
+    private static String request(String method, String url, String body, String contentType, String configProject) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
@@ -443,6 +533,13 @@ public class HotWaterApi {
             conn.setReadTimeout(TIMEOUT);
             conn.setRequestProperty("User-Agent", UA);
             conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            // 源码 accountHeaders：Config-Project 可空，Config-Keys 必须有。
+            if (configProject != null) {
+                if (!configProject.isEmpty() && !"0".equals(configProject)) {
+                    conn.setRequestProperty("Config-Project", configProject);
+                }
+                conn.setRequestProperty("Config-Keys", CONFIG_KEYS);
+            }
             if (body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", contentType);

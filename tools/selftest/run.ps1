@@ -8,7 +8,8 @@ $java  = Join-Path $jdk "java.exe"
 $javac = Join-Path $jdk "javac.exe"
 
 $libs = Join-Path $root "tools\selftest\libs"
-$cp = @((Join-Path $libs "junit-4.13.2.jar"), (Join-Path $libs "hamcrest-core-1.3.jar")) -join ";"
+# json 是 Android 运行时自带的 org.json，纯 JVM 下要自己带一份才能测 JSON 解析规则。
+$cp = @((Join-Path $libs "junit-4.13.2.jar"), (Join-Path $libs "hamcrest-core-1.3.jar"), (Join-Path $libs "json-20231013.jar")) -join ";"
 
 $src = Join-Path $root "app\src\main\java\cn\ztu\campus\data"
 $out = Join-Path $root ".tmp\selftest-classes"
@@ -28,6 +29,7 @@ $sources = @(
     (Join-Path $src "JwxtLoginPolicy.java"),
     (Join-Path $src "GradeSummaryPolicy.java"),
     (Join-Path $src "QrCodeParser.java"),
+    (Join-Path $src "HotWaterPolicy.java"),
     (Join-Path (Split-Path -Parent $src) "net\UrlEncode.java"),
     (Join-Path $src "SecretMask.java"),
     (Join-Path (Split-Path -Parent $src) "security\SecureStrings.java"),
@@ -43,6 +45,7 @@ $sources = @(
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\JwxtLoginPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\GradeSummaryPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\QrCodeParserTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\HotWaterPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\UrlEncodeTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TimesTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SecretMaskTest.java"),
@@ -56,5 +59,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
 exit $LASTEXITCODE

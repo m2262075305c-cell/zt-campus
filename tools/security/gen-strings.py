@@ -70,18 +70,19 @@ STRINGS = [
     ".ztu.edu.cn",                          # 44 子域后缀
     "jwxt.ztu.edu.cn",                      # 45 教务主机名（不含 scheme）
     "cas.ztu.edu.cn",                       # 46 统一身份认证主机名
-    # ---- 1.9.18：热水补齐（对照趣智校园 4.0.0 官方客户端）----
-    "/order/tcpDevice/query/rateOrder/openResult",   # 47 开阀结果
-    "/order/tcpDevice/query/rateOrder/closeResult",  # 48 关阀结果
-    "/order/tcpDevice/query/rateOrder/consumeResult",# 49 消费结果
-    "/message/list",                                 # 50 消息列表
+    # ---- 1.9.18/1.9.20：热水补齐（逐条核对趣智校园 4.0.0 HotWaterApi.kt）----
+    # 1.9.18 曾按符号名猜了几个路径，全部打错；1.9.20 按官方源码逐条改正。
+    "/order/tcpDevice/query/downRateResult",         # 47 开阀结果
+    "/order/tcpDevice/closeOrder/result/query",      # 48 关阀结果
+    "/order/consumeOrder/result/query",              # 49 消费结果
+    "/project/push/list",                            # 50 消息/公告列表
     "/project/info/triple",                          # 51 项目信息
     "/account/info",                                 # 52 账户信息
-    "/user/update/password",                         # 53 修改密码
-    "/user/update/phone",                            # 54 换绑手机
-    "/recharge/list/config",                         # 55 充值档位
-    "/recharge/order/create",                        # 56 创建充值单（只查询不提交）
-    "/recharge/order/query",                         # 57 充值单查询
+    "/user/password/update",                         # 53 修改密码
+    "/user/phone/update",                            # 54 换绑手机
+    "/settlement/recharge/package/list",             # 55 充值档位
+    "/settlement/recharge/pay/mode",                 # 56 支付方式
+    "/user/info",                                    # 57 用户信息
 ]
 
 

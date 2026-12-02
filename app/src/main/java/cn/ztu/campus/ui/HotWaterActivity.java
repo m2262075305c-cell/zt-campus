@@ -43,7 +43,6 @@ public class HotWaterActivity extends Activity {
     private TextView statusText;
     private TextView hintText;
     private TextView toggleButton;
-    private boolean running;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -373,20 +372,28 @@ public class HotWaterActivity extends Activity {
             final JSONObject info = HotWaterApi.deviceInfoForMac(config, sn);
             ui.post(() -> {
                 busy = false;
+                // 源码 NearbyDevicePayload.parseBinding：
+                // ① 先判 success；② data 必须是 JSONObject；
+                // ③ 权威设备码取 data.snCode / data.deviceSnCode（不是我们传进去的那个）；
+                // ④ 名称取 deviceName。
+                String apiErr = apiError(info);
                 JSONObject payload = info == null ? null : info.optJSONObject("data");
-                if (payload == null) {
+                String authoritative = null;
+                if (payload != null) authoritative = authoritativeSn(payload);
+                if (apiErr != null || payload == null || authoritative == null) {
+                    String reason = apiErr != null ? apiErr
+                            : "服务端没有返回该设备码对应的热水器，或设备码不兼容。";
                     new AlertDialog.Builder(this)
                             .setTitle("没有找到这台设备")
-                            .setMessage("服务端没有返回该设备码对应的热水器。\n\n"
-                                    + "请确认扫的是热水器上的二维码，或走到设备旁边重试。")
+                            .setMessage(reason + "\n\n请确认扫的是热水器上的二维码，或走到设备旁边重试。")
                             .setPositiveButton("重新扫码", (d, w) -> startScan())
                             .setNegativeButton("手动输入", (d, w) -> showBind(rawSn))
                             .show();
                     return;
                 }
-                String name = payload.optString("deviceName", "校园热水器");
-                config.snCode = sn;
-                store.saveDeviceCode(sn, name);
+                String name = cn.ztu.campus.data.HotWaterPolicy.deviceName(payload);
+                config.snCode = authoritative;
+                store.saveDeviceCode(authoritative, name);
                 Toast.makeText(this, "已绑定：" + name, Toast.LENGTH_SHORT).show();
                 refresh();
             });
@@ -476,37 +483,52 @@ public class HotWaterActivity extends Activity {
         return row;
     }
 
+    /**
+     * 账单记录。
+     *
+     * <p>解析严格按源码 ServerBillParser.parse：
+     * ① 先判 success/errorCode；② data 可能是数组，也可能是 {list}/{records}；
+     * ③ 条目可能包一层 consumeBillDTO；④ consumeMoney 是【元】不是毫元，不除 1000；
+     * ⑤ 时间字段是 consumeDate，描述字段是 description。</p>
+     */
     private void showBills() {
-        if (!config.isComplete()) { Toast.makeText(this, "请先登录并绑定设备", Toast.LENGTH_SHORT).show(); return; }
+        if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
         final java.util.Calendar cal = java.util.Calendar.getInstance();
-        final String month = String.format(java.util.Locale.CHINA, "%04d-%02d",
-                cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1);
+        final String month = String.format(java.util.Locale.CHINA, "%02d", cal.get(java.util.Calendar.MONTH) + 1);
         runBusy("正在查询账单…");
         worker.execute(() -> {
             final JSONObject json = HotWaterApi.billList(config, month);
             ui.post(() -> {
                 busy = false;
                 StringBuilder sb = new StringBuilder();
-                sb.append(month).append(" 账单\n\n");
-                JSONObject data = json == null ? null : json.optJSONObject("data");
-                org.json.JSONArray list = data == null ? null : data.optJSONArray("list");
-                if (data == null) {
-                    sb.append("查询失败，请稍后重试。");
-                } else if (list == null || list.length() == 0) {
-                    sb.append("本月没有消费记录。");
+                sb.append(month).append(" 月账单\n\n");
+                String apiError = apiError(json);
+                if (apiError != null) {
+                    sb.append(apiError);
                 } else {
-                    double total = 0;
-                    for (int i = 0; i < list.length(); i++) {
-                        JSONObject item = list.optJSONObject(i);
-                        if (item == null) continue;
-                        String time = item.optString("createTime", item.optString("consumeTime", ""));
-                        double money = item.optDouble("consumeMoney", item.optDouble("money", 0)) / 1000.0;
-                        total += money;
-                        sb.append(String.format(java.util.Locale.CHINA, "%.2f 元", money));
-                        if (!time.isEmpty()) sb.append("  ·  ").append(time);
-                        sb.append('\n');
+                    org.json.JSONArray list = arrayField(json, "data", "list", "records");
+                    if (list == null || list.length() == 0) {
+                        sb.append("本月没有消费记录。");
+                    } else {
+                        double total = 0;
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject row = list.optJSONObject(i);
+                            if (row == null) continue;
+                            // 源码：item 可能把真正字段包在 consumeBillDTO 里
+                            JSONObject bill = row.optJSONObject("consumeBillDTO");
+                            if (bill == null) bill = row;
+                            String date = text(bill, "consumeDate");
+                            String desc = text(bill, "description");
+                            if (desc.isEmpty()) desc = "热水消费";
+                            String moneyText = text(bill, "consumeMoney");
+                            double money = parseMoneyYuan(moneyText);
+                            total += money;
+                            sb.append(desc).append("  ").append(String.format(java.util.Locale.CHINA, "%.2f 元", money));
+                            if (!date.isEmpty()) sb.append("\n  ").append(date);
+                            sb.append('\n');
+                        }
+                        sb.append(String.format(java.util.Locale.CHINA, "\n本月合计 %.2f 元", total));
                     }
-                    sb.append(String.format(java.util.Locale.CHINA, "\n本月合计 %.2f 元", total));
                 }
                 new AlertDialog.Builder(this).setTitle("账单记录").setMessage(sb.toString())
                         .setPositiveButton("知道了", null).show();
@@ -514,6 +536,13 @@ public class HotWaterActivity extends Activity {
         });
     }
 
+    /**
+     * 消息通知。
+     *
+     * <p>解析严格按源码 ServerMessageParser.parse：
+     * ① 先判 success；② data 直接是 JSONArray（不是 {list}）；
+     * ③ 字段是 pushTitle / pushTime / pushContent（不是 title/createTime）。</p>
+     */
     private void showMessages() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
         runBusy("正在拉取消息…");
@@ -522,23 +551,26 @@ public class HotWaterActivity extends Activity {
             ui.post(() -> {
                 busy = false;
                 StringBuilder sb = new StringBuilder();
-                JSONObject data = json == null ? null : json.optJSONObject("data");
-                org.json.JSONArray list = null;
-                if (data != null) {
-                    list = data.optJSONArray("list");
-                    if (list == null) list = data.optJSONArray("records");
-                }
-                if (list == null || list.length() == 0) {
-                    sb.append("暂无消息。");
+                String apiError = apiError(json);
+                if (apiError != null) {
+                    sb.append(apiError);
                 } else {
-                    for (int i = 0; i < Math.min(list.length(), 12); i++) {
-                        JSONObject item = list.optJSONObject(i);
-                        if (item == null) continue;
-                        String title = item.optString("title", item.optString("messageTitle", "通知"));
-                        String time = item.optString("createTime", "");
-                        sb.append("· ").append(title);
-                        if (!time.isEmpty()) sb.append("\n  ").append(time);
-                        sb.append('\n');
+                    // 源码：val rows = payload.optJSONArray("data")
+                    org.json.JSONArray rows = json == null ? null : json.optJSONArray("data");
+                    if (rows == null || rows.length() == 0) {
+                        sb.append("暂无消息。");
+                    } else {
+                        for (int i = 0; i < Math.min(rows.length(), 12); i++) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            String title = cn.ztu.campus.data.HotWaterPolicy.messageTitle(row);
+                            String time = text(row, "pushTime");
+                            String content = text(row, "pushContent");
+                            sb.append("· ").append(title);
+                            if (!time.isEmpty()) sb.append("\n  ").append(time);
+                            if (!content.isEmpty()) sb.append("\n  ").append(content);
+                            sb.append('\n');
+                        }
                     }
                 }
                 new AlertDialog.Builder(this).setTitle("消息通知").setMessage(sb.toString())
@@ -579,29 +611,40 @@ public class HotWaterActivity extends Activity {
         });
     }
 
+    /**
+     * 充值档位（只读）。
+     *
+     * <p>解析严格按源码 RechargeProtocol.packages：
+     * data 直接是 JSONArray；字段 typeId / amount / givenMoney；
+     * amount 是元字符串，不除 1000。</p>
+     */
     private void showRecharge() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
         runBusy("正在查询充值档位…");
         worker.execute(() -> {
-            final JSONObject json = HotWaterApi.rechargeOptions(config);
+            final JSONObject json = HotWaterApi.rechargePackages(config);
             ui.post(() -> {
                 busy = false;
                 StringBuilder sb = new StringBuilder();
-                JSONObject data = json == null ? null : json.optJSONObject("data");
-                org.json.JSONArray list = data == null ? null : data.optJSONArray("list");
-                if (list == null || list.length() == 0) {
-                    sb.append("暂未取到充值档位。");
+                String apiError = apiError(json);
+                if (apiError != null) {
+                    sb.append(apiError);
                 } else {
-                    for (int i = 0; i < list.length(); i++) {
-                        JSONObject item = list.optJSONObject(i);
-                        if (item == null) continue;
-                        double amount = item.optDouble("amount", item.optDouble("money", 0)) / 1000.0;
-                        String gift = item.optString("giveMoney", "");
-                        sb.append(String.format(java.util.Locale.CHINA, "· %.0f 元", amount));
-                        if (!gift.isEmpty() && !"0".equals(gift)) {
-                            sb.append("（赠 ").append(gift).append("）");
+                    // 源码：val data = payload.optJSONArray("data")
+                    org.json.JSONArray list = json == null ? null : json.optJSONArray("data");
+                    if (list == null || list.length() == 0) {
+                        sb.append("暂未取到充值档位。");
+                    } else {
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject item = list.optJSONObject(i);
+                            if (item == null) continue;
+                            String amount = text(item, "amount");
+                            String gift = text(item, "givenMoney");
+                            if (amount.isEmpty()) continue;
+                            sb.append("· ").append(amount).append(" 元");
+                            if (!gift.isEmpty() && !"0".equals(gift)) sb.append("（赠 ").append(gift).append(" 元）");
+                            sb.append('\n');
                         }
-                        sb.append('\n');
                     }
                 }
                 sb.append("\n充值涉及资金，请到趣智校园官方 App 或学校指定渠道完成。");
@@ -611,40 +654,85 @@ public class HotWaterActivity extends Activity {
         });
     }
 
+    /** 当前订单号：从服务端响应深度查找得到（源码用 store 持久化，这里内存缓存 + 启动时从 status 恢复）。 */
     private String currentOrderNo = "";
+
+    /**
+     * 开/关热水，严格按源码 openLocked/closeLocked 的流程：
+     * 开阀：open → 深度查找 orderNo → 轮询 openResult（5 次 × 2 秒）→
+     *       确认 success + errorCode=0 + state=1 + result=0；
+     * 关阀：close(orderNo) → 轮询 closeResult（5 次 × 600ms）→ 确认后清订单号。
+     *
+     * <p>旧实现只发一次请求、把 data 当订单号，既拿不到正确 orderNo，
+     * 也不确认结果，表现就是「点了没反应」。</p>
+     */
     private void toggle() {
+        if (busy) return;
         if (currentOrderNo.isEmpty()) {
-            runBusy("正在开阀…");
+            runBusy("正在开热水…");
             worker.execute(() -> {
-                final JSONObject result = HotWaterApi.open(config);
-                ui.post(() -> {
-                    busy = false;
-                    if (result != null) {
-                        currentOrderNo = result.optString("data", "").isEmpty() ? "" : String.valueOf(result.opt("data"));
-                        Toast.makeText(this, "已发送开阀请求", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(this, "开阀失败", Toast.LENGTH_LONG).show();
+                try {
+                    JSONObject openResp = HotWaterApi.open(config);
+                    Object found = HotWaterApi.findNestedValue(openResp, "orderNo");
+                    String orderNo = found == null ? "" : String.valueOf(found).trim();
+                    boolean confirmed = false;
+                    for (int i = 0; i < 5; i++) {
+                        try { Thread.sleep(2000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                        JSONObject result = HotWaterApi.openResult(config, orderNo);
+                        if (result == null) continue;
+                        Object r = HotWaterApi.findNestedValue(result, "orderNo");
+                        if (orderNo.isEmpty() && r != null) orderNo = String.valueOf(r).trim();
+                        if (HotWaterApi.isOpenConfirmed(result, orderNo)) { confirmed = true; break; }
                     }
-                    refresh();
-                });
+                    final String finalOrder = orderNo;
+                    final boolean ok = confirmed;
+                    ui.post(() -> {
+                        busy = false;
+                        if (!finalOrder.isEmpty()) currentOrderNo = finalOrder;
+                        if (ok && !finalOrder.isEmpty()) {
+                            Toast.makeText(this, "热水已打开", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this,
+                                    finalOrder.isEmpty() ? "开阀失败：未拿到订单号" : "开阀请求已发送，但尚未确认，请刷新状态",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        refresh();
+                    });
+                } catch (Exception exc) {
+                    ui.post(() -> { busy = false; Toast.makeText(this, "开阀异常：" + exc.getMessage(), Toast.LENGTH_LONG).show(); refresh(); });
+                }
             });
         } else {
-            runBusy("正在关阀…");
+            runBusy("正在关热水…");
+            final String order = currentOrderNo;
             worker.execute(() -> {
-                final JSONObject result = HotWaterApi.close(config, currentOrderNo);
-                ui.post(() -> {
-                    busy = false;
-                    currentOrderNo = "";
-                    Toast.makeText(this, result != null ? "已发送关阀请求" : "关阀失败", Toast.LENGTH_SHORT).show();
-                    refresh();
-                });
+                try {
+                    JSONObject closeResp = HotWaterApi.close(config, order);
+                    boolean confirmed = closeResp != null && closeResp.optBoolean("success", false);
+                    for (int i = 0; i < 5 && !confirmed; i++) {
+                        try { Thread.sleep(600); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                        JSONObject r = HotWaterApi.closeResult(config, order);
+                        if (r != null && r.optBoolean("success", false)) { confirmed = true; break; }
+                    }
+                    final boolean ok = confirmed;
+                    ui.post(() -> {
+                        busy = false;
+                        currentOrderNo = "";
+                        Toast.makeText(this, ok ? "热水已关闭" : "关阀请求已发送，请刷新确认", Toast.LENGTH_SHORT).show();
+                        refresh();
+                    });
+                } catch (Exception exc) {
+                    ui.post(() -> { busy = false; Toast.makeText(this, "关阀异常：" + exc.getMessage(), Toast.LENGTH_LONG).show(); refresh(); });
+                }
             });
         }
     }
 
     private boolean busy;
     private void runBusy(String msg) {
-        if (running) return;
+        // 之前误写成了 if (running)，但 running 从未被赋值，
+        // 导致防重复点击形同虚设：连点会并发发多个开/关阀请求。
+        if (busy) return;
         busy = true;
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
@@ -670,6 +758,45 @@ public class HotWaterActivity extends Activity {
         JSONObject data = status.optJSONObject("data");
         if (data == null) return false;
         return data.optBoolean("using", false) || data.has("orderNo");
+    }
+
+    /* ---- 响应解析工具（严格对齐源码 QzxyLoginProtocol / ServerBillParser / ServerMessageParser）---- */
+
+    /** 源码 requireSuccessfulResponse：success 为 true 且 errorCode 非 0 即失败。 */
+    private static String apiError(JSONObject json) {
+        return cn.ztu.campus.data.HotWaterPolicy.errorOf(json);
+    }
+
+    /** 源码 text()：null 安全 + trim。 */
+    private static String text(JSONObject json, String key) {
+        return cn.ztu.campus.data.HotWaterPolicy.text(json, key);
+    }
+
+    /**
+     * 源码 ServerBillParser：data 可以是 JSONArray，也可以是含 list/records 的 JSONObject。
+     *
+     * @param root 顶层响应
+     * @param outer 外层字段名（如 "data"）
+     * @param inner1/inner2 内层候选字段名
+     */
+    private static org.json.JSONArray arrayField(JSONObject root, String outer, String inner1, String inner2) {
+        if ("data".equals(outer)) return cn.ztu.campus.data.HotWaterPolicy.billArray(root);
+        return null;
+    }
+
+    /** 源码 QrCodeParser.normalizeSnCode：非法返回 null。 */
+    private static String normalizeOrNull(String raw) {
+        return cn.ztu.campus.data.QrCodeParser.normalizeSnCode(raw);
+    }
+
+    /** 源码 authoritativeSnCode：权威设备码取服务端返回的 snCode/deviceSnCode。 */
+    private static String authoritativeSn(JSONObject data) {
+        return cn.ztu.campus.data.HotWaterPolicy.authoritativeSnCode(data);
+    }
+
+    /** 源码 parseAmount：consumeMoney 是元字符串，直接 BigDecimal 解析（不除 1000）。 */
+    private static double parseMoneyYuan(String raw) {
+        return cn.ztu.campus.data.HotWaterPolicy.amountYuan(raw);
     }
 
     private static String mask(String phone) {

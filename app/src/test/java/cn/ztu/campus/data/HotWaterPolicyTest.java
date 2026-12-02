@@ -1,0 +1,184 @@
+package cn.ztu.campus.data;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+/**
+ * 热水响应解析规则回归测试。
+ *
+ * <p>全部规则来自 quzhi-campus-third-party-4.0.0 源码。
+ * 1.9.18 的热水解析几乎全错（端点、字段名、金额单位、data 类型），
+ * 这里把每条规则钉死，防止再改回去。</p>
+ */
+public class HotWaterPolicyTest {
+
+    /* ---------------- 成功判据（源码 QzxyLogin.kt 232） ---------------- */
+
+    @Test
+    public void successTrueWithoutErrorCodeIsOk() {
+        assertNull(HotWaterPolicy.errorOf(obj("{\"success\":true,\"data\":{}}")));
+    }
+
+    @Test
+    public void successTrueWithZeroErrorCodeIsOk() {
+        assertNull(HotWaterPolicy.errorOf(obj("{\"success\":true,\"errorCode\":0,\"data\":{}}")));
+    }
+
+    @Test
+    public void successFalseIsError() {
+        String e = HotWaterPolicy.errorOf(obj("{\"success\":false,\"errorMessage\":\"账号已过期\"}"));
+        assertNotNull(e);
+        assertTrue(e.contains("账号已过期"));
+    }
+
+    @Test
+    public void nonZeroErrorCodeIsError() {
+        String e = HotWaterPolicy.errorOf(obj("{\"success\":true,\"errorCode\":1001,\"msg\":\"余额不足\"}"));
+        assertNotNull(e);
+        assertTrue(e.contains("余额不足"));
+        assertTrue(e.contains("1001"));
+    }
+
+    @Test
+    public void missingSuccessFieldIsError() {
+        // 服务端没给 success 时不能当成功——否则解析空 data 会显示成"暂无数据"
+        assertNotNull(HotWaterPolicy.errorOf(obj("{\"data\":[]}")));
+    }
+
+    @Test
+    public void nullResponseIsError() {
+        assertNotNull(HotWaterPolicy.errorOf(null));
+    }
+
+    /* ---------------- 账单（源码 ServerBills.kt） ---------------- */
+
+    @Test
+    public void billDataMayBeArray() {
+        JSONArray arr = HotWaterPolicy.billArray(obj("{\"success\":true,\"data\":[{\"consumeMoney\":\"1.50\"}]}"));
+        assertNotNull(arr);
+        assertEquals(1, arr.length());
+    }
+
+    @Test
+    public void billDataMayBeObjectWithList() {
+        JSONArray arr = HotWaterPolicy.billArray(obj("{\"success\":true,\"data\":{\"list\":[{\"x\":1}]}}"));
+        assertNotNull(arr);
+        assertEquals(1, arr.length());
+    }
+
+    @Test
+    public void billDataMayBeObjectWithRecords() {
+        JSONArray arr = HotWaterPolicy.billArray(obj("{\"success\":true,\"data\":{\"records\":[{\"x\":1}]}}"));
+        assertNotNull(arr);
+        assertEquals(1, arr.length());
+    }
+
+    @Test
+    public void billItemMayWrapConsumeBillDto() {
+        JSONObject row = obj("{\"consumeBillDTO\":{\"consumeMoney\":\"2.50\",\"consumeDate\":\"2026-07-01 10:00\"}}");
+        JSONObject bill = HotWaterPolicy.billOf(row);
+        assertNotNull(bill);
+        assertEquals("2.50", HotWaterPolicy.text(bill, "consumeMoney"));
+        assertEquals("2026-07-01 10:00", HotWaterPolicy.text(bill, "consumeDate"));
+    }
+
+    @Test
+    public void billItemWithoutWrapperUsesItself() {
+        JSONObject row = obj("{\"consumeMoney\":\"3.00\"}");
+        assertEquals("3.00", HotWaterPolicy.text(HotWaterPolicy.billOf(row), "consumeMoney"));
+    }
+
+    @Test
+    public void consumeMoneyIsYuanNotMilliYuan() {
+        // 源码 parseAmount 用 movePointRight(3)，说明服务端给的是元。
+        // 1.9.19 之前除了 1000，1.50 元会显示成 0.0015 元。
+        assertEquals(1.50, HotWaterPolicy.amountYuan("1.50"), 0.0001);
+        assertEquals(28.80, HotWaterPolicy.amountYuan("28.80"), 0.0001);
+        assertEquals(0.0, HotWaterPolicy.amountYuan("0"), 0.0001);
+        assertEquals(0.0, HotWaterPolicy.amountYuan(""), 0.0001);
+        assertEquals(0.0, HotWaterPolicy.amountYuan(null), 0.0001);
+    }
+
+    /* ---------------- 消息（源码 ServerMessages.kt） ---------------- */
+
+    @Test
+    public void messageDataIsPlainArray() {
+        JSONArray arr = HotWaterPolicy.messageArray(obj("{\"success\":true,\"data\":[{\"pushId\":\"7\"}]}"));
+        assertNotNull(arr);
+        assertEquals(1, arr.length());
+    }
+
+    @Test
+    public void messageTitleFallsBackToDefault() {
+        assertEquals("校园通知", HotWaterPolicy.messageTitle(obj("{\"pushId\":\"7\"}")));
+        assertEquals("停水通知", HotWaterPolicy.messageTitle(obj("{\"pushTitle\":\"停水通知\"}")));
+    }
+
+    @Test
+    public void messageUsesPushFieldsNotTitleFields() {
+        // 1.9.19 用的是 title/createTime，源码是 pushTitle/pushTime
+        JSONObject row = obj("{\"pushTitle\":\"A\",\"pushTime\":\"2026-07-01\",\"pushContent\":\"正文\"}");
+        assertEquals("A", HotWaterPolicy.messageTitle(row));
+        assertEquals("2026-07-01", HotWaterPolicy.text(row, "pushTime"));
+        assertEquals("正文", HotWaterPolicy.text(row, "pushContent"));
+    }
+
+    /* ---------------- 充值档位（源码 RechargeProtocol.kt） ---------------- */
+
+    @Test
+    public void packageDataIsPlainArray() {
+        JSONArray arr = HotWaterPolicy.packageArray(obj("{\"success\":true,\"data\":[{\"amount\":\"10\"}]}"));
+        assertNotNull(arr);
+        assertEquals(1, arr.length());
+    }
+
+    @Test
+    public void packageBonusIgnoresZero() {
+        assertEquals("", HotWaterPolicy.packageBonus(obj("{\"givenMoney\":\"0\"}")));
+        assertEquals("", HotWaterPolicy.packageBonus(obj("{\"givenMoney\":\"\"}")));
+        assertEquals("2", HotWaterPolicy.packageBonus(obj("{\"givenMoney\":\"2\"}")));
+    }
+
+    /* ---------------- 绑定校验（源码 NearbyDevicePayload.kt） ---------------- */
+
+    @Test
+    public void authoritativeCodeComesFromSnCode() {
+        assertEquals("A1B2C3D4E5F6",
+                HotWaterPolicy.authoritativeSnCode(obj("{\"snCode\":\"a1b2c3d4e5f6\"}")));
+    }
+
+    @Test
+    public void authoritativeCodeFallsBackToDeviceSnCode() {
+        assertEquals("A1B2C3D4E5F6",
+                HotWaterPolicy.authoritativeSnCode(obj("{\"deviceSnCode\":\"A1B2C3D4E5F6\"}")));
+    }
+
+    @Test
+    public void authoritativeCodeAbsentIsNull() {
+        // 服务端没给兼容设备码就不能绑定——源码明确不许从广播地址推断
+        assertNull(HotWaterPolicy.authoritativeSnCode(obj("{\"deviceName\":\"热水器\"}")));
+        assertNull(HotWaterPolicy.authoritativeSnCode(null));
+    }
+
+    @Test
+    public void deviceNameFallsBackToDefault() {
+        assertEquals("校园热水器", HotWaterPolicy.deviceName(obj("{}")));
+        assertEquals("三楼热水器", HotWaterPolicy.deviceName(obj("{\"deviceName\":\"三楼热水器\"}")));
+    }
+
+    /* ---------------- 工具 ---------------- */
+
+    private static JSONObject obj(String json) {
+        try {
+            return new JSONObject(json);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+}
