@@ -138,7 +138,7 @@ bjid=<class-id> department=物理与信息工程学院 professionName=计算机�
 | 成绩网页 `/thirdpart_ydxy/teachSubjectGrade/getNewData` | `code=0001`；`/ydxy_commonmodule/thirdAuth` → `1001 身份验证不通过` |
 
 模块清单（`/api/app/allList`）也印证：「学生成绩报告」`USEABLE=0`、「成绩查询（教师）」`ZT=0`，
-成绩类模块的 URL 指向 校内网段（校内网段），数据源在教务侧、未同步进联奕平台。
+成绩类模块的 URL 指向校内网段（非公网地址），数据源在教务侧、未同步进联奕平台。
 
 **真实成绩在哪**：
 

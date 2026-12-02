@@ -1,14 +1,14 @@
 # 上传文件清单
 
-> 生成于 2026-12-02 08:10，对应 **1.9.16 / versionCode 47**，分支 `main`（9 个提交）。
+> 生成于 2026-12-02 08:10，最后更新 2026-12-02 08:20，对应 **1.9.16 / versionCode 47**，分支 `main`。
 > 这份清单回答一件事：**哪些文件该进 GitHub 仓库、哪些不该、哪些要单独挂 Release。**
 
 ---
 
 ## 一句话结论
 
-**仓库里现在跟踪的 155 个文件，就是该上传的全部。** 不用再挑、不用再删。
-其余本地文件（密钥、抓包、构建产物、APK）已经被 `.gitignore` 挡住，**不该上传**。
+**仓库里跟踪的 155 个文件，就是该上传的全部。** 不用再挑、不用再删。
+其余本地文件（密钥、抓包、构建产物、APK、内部交接文档）已被 `.gitignore` 挡住，**不该上传**。
 
 ```bash
 git add -A          # 已经全部加过，这条现在是空操作
@@ -18,7 +18,7 @@ git push -u origin main
 
 ---
 
-## 一、要上传的（155 个，约 3.3 MB）
+## 一、要上传的（155 个，约 3.2 MB）
 
 ### 1.1 工程骨架（9 个）—— 别人 clone 下来能编译的前提
 
@@ -66,47 +66,58 @@ git push -u origin main
 | `API.md` | 传 | 协议说明，对本校同学最有价值 |
 | `DESIGN.md` | 传 | 设计取舍 |
 | `ACCEPTANCE.md` | 传 | 验收标准 |
-| `SIGNING.md` | 传 | 签名流程（不含密钥） |
+| `SIGNING.md` | 传 | 签名流程与证书指纹（不含私钥） |
 | `IN-APP-UPDATE.md` | 传 | 应用内更新配置说明 |
 | `GITHUB-UPLOAD.md` | 传 | 上传步骤 + FAQ |
 | `THIRD_PARTY_NOTICES.md` | 传 | 第三方声明（许可证合规） |
 | `REFERENCES.md` | 传 | 参考项目 |
 | `API-CENSUS.md` | 传 | 138 条端点普查结果 |
-| `VALIDATION.md`（224 KB） | 见下方说明 | 逐轮实测记录，最完整也最"重" |
-| `HANDOFF.md` | 见下方说明 | 写给下一个 agent 的交接 |
+| `UPLOAD-CHECKLIST.md` | 传 | 本清单 |
+| `VALIDATION.md`（224 KB） | 传 | 逐轮实测记录，最完整也最"重" |
+| `HANDOFF.md` | **不传** | 内部交接文档，见下方说明 |
 | `RELEASE-ASSESSMENT-1.9.13.md` | 可删 | 一次性评估，已过期 |
 | `screenshots/`（7 张） | 传 | **已脱敏**，见第四节 |
 
-#### `VALIDATION.md` 要不要传？
+#### `VALIDATION.md` / `API.md` 里的学校信息
 
-**它含真实学校主机名**：`mobile.ztu.edu.cn`、`jwxt.ztu.edu.cn`（含内网 IP `内网地址`）、
-`cas.ztu.edu.cn`。这些在 `API.md` 里同样出现，而且本来就是本校学生人人可见的地址。
+**保留的**：学校主机名 `mobile.ztu.edu.cn`、`jwxt.ztu.edu.cn`、`cas.ztu.edu.cn`。
 
-**我的判断：可以传。** 理由：
+理由：这些域名任何本校学生都能从学校官网或自己手机流量里看到，不构成「泄露」；
+项目定位就是「昭通学院的校园助手」，隐藏校名反而让人无法判断适用性。
 
-1. 这些域名任何人都能通过访问学校官网 / 抓自己手机流量得到，不构成「泄露」；
-2. 项目定位就是「昭通学院的校园助手」，隐藏校名反而让人无法判断适用性；
-3. `API.md` 已经完整写了协议，删 `VALIDATION.md` 不减少任何信息。
+**已删除的**（2026-12-02）：两处**内网 IP**
 
-**但两处建议你亲自看一眼**（我没擅自改）：
-
-- `VALIDATION.md:88` 写了「用本人账号 `202500000001`」—— 这是替换后的假学号，没问题；
-- 内网 IP `内网地址` 是教务服务器地址。**如果你介意，可以删掉这半句**，不影响文档价值。
-
-#### `HANDOFF.md` 要不要传？
-
-**建议传，但它明显是「内部文档」**：里面写着「下一个 agent 不得代替用户执行任何 GitHub 操作」、
-「踩坑清单」、TODO。公开仓库里出现这种文档会显得奇怪。
-
-三个选择：
-
-| 方案 | 做法 | 适合 |
+| 位置 | 原内容 | 现内容 |
 |---|---|---|
-| A. 一起传（省事） | 不动 | 你不在意别人看到开发过程 |
-| B. 改名再传 | `HANDOFF.md` → `DEVELOPMENT-NOTES.md` | 想留档但不想显得像内部交接 |
-| C. 不传 | `git rm --cached docs/HANDOFF.md` + 加进 `.gitignore` | 只想公开成品 |
+| `VALIDATION.md:172` / `API.md:147` | `jwxt.ztu.edu.cn`（内网地址） | `jwxt.ztu.edu.cn` |
+| `VALIDATION.md:166` / `API.md:141` | 校内 `内网地址` | 校内网段 |
 
-我倾向 **B**：既是真实开发记录，又是对贡献者有用的信息。要我改就说。
+内网 IP 属于「不必要公开的拓扑信息」——公网域名是服务入口，内网地址是内部结构，
+两者价值不同。删掉不影响任何文档的可读性。
+
+> 源码里也没有 IP 字面量（已扫 `app/*`），主机名全部走 `SecureStrings` 密文。
+
+#### `HANDOFF.md` 为什么不传
+
+它是**写给下一个 agent 的交接笔记**：里面写着「下一个 agent 不得代替用户执行任何 GitHub 操作」、
+「踩坑清单」、TODO 清单、以及大量「本轮实测」的过程叙述。这些是开发内部记录，
+公开仓库里出现会显得奇怪，也不构成对使用者的价值。
+
+处理方式（2026-12-02 已执行）：
+
+```bash
+git rm --cached docs/HANDOFF.md     # 只从版本库移除，本地文件保留
+echo "docs/HANDOFF.md" >> .gitignore
+```
+
+**本地文件仍在 `docs/HANDOFF.md`（36 KB）**，你自己接手下一轮开发时照样能看。
+同时把代码与其它文档里对它的引用改掉了，避免公开仓库出现指向不存在文件的说明：
+
+| 位置 | 改成 |
+|---|---|
+| `IntegrityGuard.java` 注释 | 指向 `docs/SIGNING.md`（那里确实记着同一枚证书指纹） |
+| `VALIDATION.md` 4 处 | 「交接要求」「交接笔记」「项目硬约束」「TODO D」，不再点名文件 |
+| `GITHUB-UPLOAD.md` FAQ | 「早期文档」 |
 
 ### 1.4 本地工具 `tools/`（9 个，456 KB）—— 有争议，建议传
 
@@ -150,6 +161,7 @@ git push -u origin main
 | **交付物** | `artifacts/` | APK 走 Release，不进仓库 |
 | **本机配置** | `local.properties` | 含 SDK 路径与 `updateOwner` |
 | **临时/缓存** | `.tmp/`、`.gradle/`、`*.log`、`docs/screenshots-archive/` | 无价值 |
+| **内部交接文档** | `docs/HANDOFF.md` | 写给下一个 agent 的开发记录，公开无价值（本地保留） |
 
 **关键一条**：`_dump_20261128_v2/` 里是真实登录后的原始报文 —— 姓名、学号、
 21 门课表、49 人通讯录全在里面。它**没有**进过 git 历史（已核查），但别手动加进去。
@@ -200,8 +212,9 @@ git ls-files | findstr /I ".jks .keystore password local.properties"
 git ls-files | findstr /I "_dump_"
 
 # 4. 确认提交数与体积
-git rev-list --count main          # 期望 9
+git rev-list --count main          # 期望 10
 git count-objects -vH              # size-pack 期望 ~3.2 MiB
+git ls-files | findstr /I "HANDOFF"   # 应无输出（已排除）
 
 # 5. 确认 remote 还没配（配了就是重复操作）
 git remote -v
@@ -232,5 +245,6 @@ git remote -v
     ├─ artifacts/     APK 与历史版本
     ├─ build/         构建中间产物
     ├─ .tmp/ .gradle/ 缓存
+    ├─ docs/HANDOFF.md  内部交接笔记（本地保留）
     └─ local.properties
 ```

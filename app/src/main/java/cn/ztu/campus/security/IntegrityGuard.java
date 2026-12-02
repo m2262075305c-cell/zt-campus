@@ -35,7 +35,7 @@ public final class IntegrityGuard {
     /**
      * 发布证书 SHA-256（小写十六进制，无冒号）。
      *
-     * 与 docs/HANDOFF.md §2.2 的「签名证书 SHA-256」一致：
+     * 与 docs/SIGNING.md 记录的「签名证书 SHA-256」一致：
      * 3e60b8b75f5ad0e53e5d238b5903940e60b68c429bc2828f80fc3753e9c27dbc
      * 分两段拼接，避免在常量池里出现完整指纹。
      */

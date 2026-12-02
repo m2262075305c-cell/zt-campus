@@ -40,6 +40,11 @@ _dump_*/
 # ── 交付产物目录（按需用 Release 分发）──────
 artifacts/
 
+# ── 内部交接文档（仅本地保留，不公开）────────────────
+# 里面是写给下一个 agent 的交接说明与踩坑清单，属于开发内部记录。
+# 本地文件保留在 docs/HANDOFF.md，只是不纳入版本库。
+docs/HANDOFF.md
+
 # ── 历史截图归档（仅本地保留）──────────────
 docs/screenshots-archive/
 
