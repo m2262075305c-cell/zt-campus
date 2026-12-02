@@ -90,6 +90,17 @@ public final class SecureStrings {
             "dAA3GH4QFx0cU1w=", // 44 .ztu.edu.cn
             "MA07GX4PBx0cVVZDZQYX", // 45 jwxt.ztu.edu.cn
             "ORswQyoBBkZXVEcYKAs=", // 46 cas.ztu.edu.cn
+            "dRUxCTUHXBxRQHZTPQwaRFUFFgQfCVoBOw4mIiIRFhodX0JTJTccUg8YFw==", // 47 /order/tcpDevice/query/rateOrder/openResult
+            "dRUxCTUHXBxRQHZTPQwaRFUFFgQfCVoBOw4mIiIRFhodU15ZOAArRAkBDxU=", // 48 /order/tcpDevice/query/rateOrder/closeResult
+            "dRUxCTUHXBxRQHZTPQwaRFUFFgQfCVoBOw4mIiIRFhodU11YOBAURCgREBQBBA==", // 49 /order/tcpDevice/query/rateOrder/consumeResult
+            "dRcmHiMUFA0dXFtFPw==", // 50 /message/list
+            "dQoxAjoQEBwdWVxQJEoNUxMEDwQ=", // 51 /project/info/triple
+            "dRsgDj8AHRwdWVxQJA==", // 52 /account/info
+            "dQ8wCCJaBhhWUUZTZBUYUgkDDBMJ", // 53 /user/update/password
+            "dQ8wCCJaBhhWUUZTZBURThQR", // 54 /user/update/phone
+            "dQgmDjgUAQ9XH15fOBFWQhUaBQgK", // 55 /recharge/list/config
+            "dQgmDjgUAQ9XH11ELwALDhkGBgAZFQ==", // 56 /recharge/order/create
+            "dQgmDjgUAQ9XH11ELwALDgsBBhMU", // 57 /recharge/order/query
     };
 
     /**

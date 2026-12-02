@@ -6,6 +6,16 @@
     <!-- 考试提醒要准点响：Android 12+ 走 SCHEDULE_EXACT_ALARM，13+ 闹钟类应用可用 USE_EXACT_ALARM。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 1.9.18：扫码绑定热水设备，以及蓝牙发现附近设备 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- 相机不是必需功能：没有相机的设备照样能装，用手输设备码 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -31,6 +41,12 @@
             android:name=".ui.HotWaterActivity"
             android:exported="false"
             android:label="热水" />
+        <activity
+            android:name=".ui.ScanActivity"
+            android:exported="false"
+            android:label="扫描设备二维码"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity
             android:name=".ui.CasLoginActivity"
             android:exported="false"

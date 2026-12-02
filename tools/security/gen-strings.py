@@ -70,6 +70,18 @@ STRINGS = [
     ".ztu.edu.cn",                          # 44 子域后缀
     "jwxt.ztu.edu.cn",                      # 45 教务主机名（不含 scheme）
     "cas.ztu.edu.cn",                       # 46 统一身份认证主机名
+    # ---- 1.9.18：热水补齐（对照趣智校园 4.0.0 官方客户端）----
+    "/order/tcpDevice/query/rateOrder/openResult",   # 47 开阀结果
+    "/order/tcpDevice/query/rateOrder/closeResult",  # 48 关阀结果
+    "/order/tcpDevice/query/rateOrder/consumeResult",# 49 消费结果
+    "/message/list",                                 # 50 消息列表
+    "/project/info/triple",                          # 51 项目信息
+    "/account/info",                                 # 52 账户信息
+    "/user/update/password",                         # 53 修改密码
+    "/user/update/phone",                            # 54 换绑手机
+    "/recharge/list/config",                         # 55 充值档位
+    "/recharge/order/create",                        # 56 创建充值单（只查询不提交）
+    "/recharge/order/query",                         # 57 充值单查询
 ]
 
 

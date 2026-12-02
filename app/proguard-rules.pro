@@ -91,3 +91,10 @@
 # 避免明文常量池被 strings 一把捞完。
 -repackageclasses 'o'
 -allowaccessmodification
+
+# ---- zxing core（1.9.18：扫码绑定热水设备）----
+# 只用到解码：MultiFormatReader + HybridBinarizer + PlanarYUVLuminanceSource。
+# Barcode读者是用 ServiceLoader 风格按名字找的（MultiFormatReader.setHints 里按 BarcodeFormat
+# 反射实例化 reader），所以这些实现类不能被改名/删除，否则运行期解不出码。
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**

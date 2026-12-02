@@ -212,6 +212,90 @@ public class HotWaterApi {
         return getJson(cn.ztu.campus.security.SecureStrings.s(33), q);
     }
 
+    /* ---------------- 1.9.18 补齐：设备校验与订单结果 ---------------- */
+
+    /**
+     * 按设备码查询设备（扫码/蓝牙绑定后的服务端校验）。
+     *
+     * <p>这是判断「这台设备是否真实存在、当前账号能否控制」的唯一依据：
+     * 二维码内容本身可以被伪造，只有本接口返回了数据才可信。</p>
+     *
+     * @param config 已登录的配置（snCode 可以是旧的，本方法用传入的 macAddress）
+     * @param macAddress 待校验的 12 位设备码
+     * @return 设备信息 JSON；失败返回 null
+     */
+    public static JSONObject deviceInfoForMac(HotWaterConfig config, String macAddress) {
+        Map<String, String> q = baseQuery(config);
+        q.put("macAddress", macAddress);
+        q.put("phoneSystem", "android");
+        q.put("version", config.version);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(29), q);
+    }
+
+    /** 开阀结果（开阀后轮询，直到成功或超时）。 */
+    public static JSONObject openResult(HotWaterConfig c) {
+        Map<String, String> form = buildForm(c, null);
+        return postFormJson(cn.ztu.campus.security.SecureStrings.s(47), form);
+    }
+
+    /** 关阀结果。 */
+    public static JSONObject closeResult(HotWaterConfig c, String orderNo) {
+        return postFormJson(cn.ztu.campus.security.SecureStrings.s(48), buildForm(c, orderNo));
+    }
+
+    /** 消费结果（关阀后结算）。 */
+    public static JSONObject consumeResult(HotWaterConfig c, String orderNo) {
+        return postFormJson(cn.ztu.campus.security.SecureStrings.s(49), buildForm(c, orderNo));
+    }
+
+    /* ---------------- 1.9.18 补齐：消息 / 账户 ---------------- */
+
+    /** 消息列表（公告、系统通知）。 */
+    public static JSONObject messageList(HotWaterConfig c) {
+        Map<String, String> q = baseQuery(c);
+        q.put("phoneSystem", "android");
+        q.put("version", c.version);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(50), q);
+    }
+
+    /** 项目信息（名称/客服/公告开关）。 */
+    public static JSONObject projectInfo(HotWaterConfig c) {
+        Map<String, String> q = baseQuery(c);
+        q.put("telephone", c.telephone);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(51), q);
+    }
+
+    /** 账户信息（余额/状态/绑定手机）。 */
+    public static JSONObject accountInfo(HotWaterConfig c) {
+        Map<String, String> q = baseQuery(c);
+        q.put("telephone", c.telephone);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(52), q);
+    }
+
+    /* ---------------- 1.9.18 补齐：充值（只查询，不提交扣款） ---------------- */
+
+    /** 充值档位列表。**只读**：不创建订单、不发起支付。 */
+    public static JSONObject rechargeOptions(HotWaterConfig c) {
+        Map<String, String> q = baseQuery(c);
+        q.put("phoneSystem", "android");
+        q.put("version", c.version);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(55), q);
+    }
+
+    /**
+     * 充值单查询。
+     *
+     * <p><b>刻意不实现 createRecharge</b>：那会创建真实支付订单并可能扣款。
+     * 充值属于资金操作，应由用户在学校/趣智官方渠道完成，本 App 只展示档位与历史单状态。</p>
+     */
+    public static JSONObject rechargeOrderQuery(HotWaterConfig c, String orderNo) {
+        Map<String, String> q = baseQuery(c);
+        q.put("orderNo", orderNo);
+        q.put("phoneSystem", "android");
+        q.put("version", c.version);
+        return getJson(cn.ztu.campus.security.SecureStrings.s(57), q);
+    }
+
     /* ---------------- 内部工具 ---------------- */
 
     private static Map<String, String> baseQuery(HotWaterConfig c) {
