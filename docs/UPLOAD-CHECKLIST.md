@@ -1,6 +1,6 @@
 # 上传文件清单
 
-> 生成于 2026-12-02 08:10，最后更新 2026-12-02 08:20，对应 **1.9.16 / versionCode 47**，分支 `main`。
+> 生成于 2026-12-02 08:10，对应 **1.9.16 / versionCode 47**，分支 `main`。
 > 这份清单回答一件事：**哪些文件该进 GitHub 仓库、哪些不该、哪些要单独挂 Release。**
 
 ---
@@ -212,7 +212,7 @@ git ls-files | findstr /I ".jks .keystore password local.properties"
 git ls-files | findstr /I "_dump_"
 
 # 4. 确认提交数与体积
-git rev-list --count main          # 期望 12
+git rev-list --count main          # 看总数即可，不校验具体值
 git count-objects -vH              # size-pack 期望 ~3.2 MiB
 git ls-files | findstr /I "HANDOFF"   # 应无输出（已排除）
 
