@@ -212,7 +212,7 @@ git ls-files | findstr /I ".jks .keystore password local.properties"
 git ls-files | findstr /I "_dump_"
 
 # 4. 确认提交数与体积
-git rev-list --count main          # 期望 10
+git rev-list --count main          # 期望 12
 git count-objects -vH              # size-pack 期望 ~3.2 MiB
 git ls-files | findstr /I "HANDOFF"   # 应无输出（已排除）
 
