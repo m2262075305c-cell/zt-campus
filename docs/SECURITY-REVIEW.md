@@ -32,23 +32,23 @@
 
 ### 1.2 【中】真实班级 ID（bjid）
 
-`<class-id>` 出现在 `API.md` 3 处、`VALIDATION.md` 3 处。
+真实的 8 位 `bjid` 值出现在 `API.md` 3 处、`VALIDATION.md` 3 处。
 
 **为什么算问题**：配合公开的 `getClassAddressbook` 接口说明，这个 ID 就是
 「取走一个班 49 人手机号」的现成钥匙（见 §二）。已改为 `<班级ID>`。
 
 ### 1.3 【中】真实会话密钥 / AES 密钥
 
-`VALIDATION.md` 的配置转储里有 `aesKey=<aes-key>` 与 `uniqueCode`；
-`API.md` 有 `session_key=<session>…`。已改为占位符。
+`VALIDATION.md` 的配置转储里有真实的 `aesKey` 与 `uniqueCode` 值；
+`API.md` 有真实的 `session_key` 前缀。已改为占位符。
 
 > 这些是当时的临时会话密钥，早已失效，但**不该作为示例留在文档里**——
 > 它教人「这个东西长什么样、该去哪里找」。
 
 ### 1.4 【低】真实教师姓名
 
-`某教师` / `某教师` / `某教师` / `某教师` 出现在 `API.md`、
-`VALIDATION.md` 与一个单测文件里（作为课表示例数据）。已统一改为 `某教师`。
+4 位真实教师姓名出现在 `API.md`、`VALIDATION.md` 与一个单测文件里
+（作为课表示例数据）。已统一改为 `某教师`。
 
 教师姓名相对公开（课表上人人可见），但既然项目已经统一用 `某教师`，
 就不该留几处例外。
@@ -61,9 +61,9 @@ git grep -n -E '1[3-9][0-9]{9}'
 # 真实学号（占位符 202500000001 除外）
 git grep -n -E '2025[0-9]{8,}'
 # 真实 bjid / 密钥
-git grep -n -E '<班级ID>|<aesKey>|<session_key>'
+git grep -n -E '<班级ID>|<aesKey>|<session_key>'   # 用真实值替换占位符
 # 姓名
-git grep -n -E '某教师|某教师|某教师|某教师|某同学'
+git grep -n -E '<教师名>|<同学名>'   # 用真实值替换占位符
 ```
 
 > **注意**：`git grep` 只扫文本。`docs/screenshots/*.png` 是二进制，

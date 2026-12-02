@@ -123,8 +123,8 @@ git push
 APK 没有进仓库（`artifacts/` 已忽略），但可以挂在 Release 上——这是标准做法。
 
 1. 打开 `https://github.com/你的用户名/zt-campus/releases/new`
-2. **Choose a tag** 输入 `v1.9.16` → 点 **Create new tag**
-3. **Release title** 填 `昭院通 1.9.16`
+2. **Choose a tag** 输入 `v1.9.17` → 点 **Create new tag**
+3. **Release title** 填 `昭院通 1.9.17`
 4. **Describe this release** 可以写：
 
 ```markdown
@@ -137,14 +137,14 @@ APK 没有进仓库（`artifacts/` 已忽略），但可以挂在 Release 上—
 - 通讯录、热水、校园快讯
 
 ### 安装
-下载 `ZTCampus-1.9.16.apk`，允许「未知来源」安装。
+下载 `ZTCampus-1.9.17.apk`，允许「未知来源」安装。
 
 首次打开需登录（未登录无法浏览任何页面）。
 
 > 注意：学校移动平台仅支持 HTTP，请勿在公共 WiFi 下登录。
 ```
 
-5. 点 **Attach binaries** → 选择 `artifacts/ZTCampus-1.9.16.apk`（854,291 字节）
+5. 点 **Attach binaries** → 选择 `artifacts/ZTCampus-1.9.17.apk`（854,370 字节）
 6. 点 **Publish release**
 
 同学就能在 Release 页面直接下载安装了。

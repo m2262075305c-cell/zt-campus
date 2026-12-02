@@ -1,6 +1,6 @@
 # 上传文件清单
 
-> 生成于 2026-12-02 08:10，对应 **1.9.16 / versionCode 47**，分支 `main`。
+> 生成于 2026-12-02 08:10，**1.9.17 / versionCode 48**（2026-12-02 安全复查后升版）。
 > 这份清单回答一件事：**哪些文件该进 GitHub 仓库、哪些不该、哪些要单独挂 Release。**
 
 ---
@@ -172,8 +172,8 @@ echo "docs/HANDOFF.md" >> .gitignore
 
 | 文件 | 大小 | 放哪 |
 |---|---|---|
-| `artifacts/ZTCampus-1.9.16.apk` | 854,291 B | **Release 附件** |
-| `artifacts/ZTCampus-1.9.16-debug.apk` | 1,081,853 B | 不用传（自用） |
+| `artifacts/ZTCampus-1.9.17.apk` | 854,370 B | **Release 附件** |
+| `artifacts/ZTCampus-1.9.17-debug.apk` | 985,805 B | 不用传（自用） |
 
 APK 不进仓库的理由：二进制每次构建都变，git 无法有效压缩，几次发版就把仓库撑到几十 MB。
 GitHub Release 就是为这个场景设计的，单文件上限 2 GB。
@@ -237,7 +237,7 @@ git remote -v
 │   └─ 根目录           gradlew / *.gradle / *.ps1 / README / LICENSE / .git*  12 个
 │
 ├─ [Release 附件] 不进仓库
-│   └─ artifacts/ZTCampus-1.9.16.apk               854 KB
+│   └─ artifacts/ZTCampus-1.9.17.apk               854 KB
 │
 └─ [不上传] .gitignore 已挡
     ├─ .tools/        签名密钥 + JDK               <- 最要紧
