@@ -1,7 +1,26 @@
 # 学校接口接入说明（昭院通 1.7.5）
 
 本文记录对「i昭院 3.2.0」的接口分析结果、昭院通实现的协议层，以及实测证据。
-2026-11-26 用**真实账号**（202500000001）在服务端与 App 内各跑通一次，结论如下。
+2026-11-26 用**本人账号**在服务端与 App 内各跑通一次，结论如下（文中账号、班级 ID、
+会话密钥等一律为占位符，不是真实值）。
+
+---
+
+## 使用边界（重要，适用于每一位读者）
+
+本文的协议细节是**为了说明这个 App 怎么工作**，不是一份可以拿去打学校的工具说明。
+
+- **只能用于你自己账号、你自己设备上的学习与调试。**
+- **不得**用这些接口批量抓取、遍历他人数据。通讯录接口只接受 `bjid` 参数，
+  换成别的班级的 ID 就能取走整班姓名、学号、手机号——**这是学校服务端的授权缺陷，
+  不是你被授予的权限**。本项目客户端已在本班 ID 之外一律拒绝（见 `Repository.syncContacts`）。
+- **不得**将抓取到的任何他人信息存储、转卖或公开。这类数据受《个人信息保护法》约束，
+  处理他人个人信息需要有合法性基础。
+- 发现服务端缺陷（明文 HTTP、越权可取他班通讯录等）的**正确做法是反馈给学校**，
+  而不是利用它。
+
+如果你fork了这个项目并打算修改它：请保留这条边界。把 `bjid` 改成任意值就能拉全班同学
+手机号的能力，用在一个校园 App 里不叫"功能"，叫漏洞。
 
 ## 0. 一句话结论
 
@@ -75,8 +94,8 @@ body = AES( {
 
 ```
 userId=202500000001 userName=某同学 className=25级计算机科学与技术1班
-userType=1 session_key=<session>…（32 位十六进制） schoolId=ztu lyyd3_school_id=ZTXY
-bjid=<class-id> department=物理与信息工程学院 professionName=计算机科学与技术
+userType=1 session_key=<32 位十六进制> schoolId=ztu lyyd3_school_id=ZTXY
+bjid=<班级ID> department=物理与信息工程学院 professionName=计算机科学与技术
 ```
 
 ## 3. 业务端点（真实可用/不可用）
@@ -97,7 +116,7 @@ bjid=<class-id> department=物理与信息工程学院 professionName=计算机�
 | 班级通讯录 | GET+data | `/api/addressbook/getClassAddressbook` | `{"bjid"}` | `code=0`，本班 49 人 |
 | 图书馆借阅 | GET | `/api/library/getBorrowList` | 待定 | 存在，参数未明 |
 
-`bjid` 来自登录返回（本次为 `<class-id>`）。`/api/card/*`、`/api/classroom/*`、`/api/calendar/*` 均 404，本校未开放这些原生模块（首页对应图标走的是网页/占位）。
+`bjid` 来自登录返回（8 位数字，本班专属）。`/api/card/*`、`/api/classroom/*`、`/api/calendar/*` 均 404，本校未开放这些原生模块（首页对应图标走的是网页/占位）。
 
 课表条目字段（实测）：
 

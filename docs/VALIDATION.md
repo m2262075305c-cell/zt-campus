@@ -123,7 +123,7 @@ deviceModel/deviceType/deviceVersion/latitude/longitude/imei/deviceId` 全字段
 | 项 | 结果 |
 |---|---|
 | 通讯录结构 `/api/addressbook/getInitData` | `code=0` |
-| 班级通讯录 `/api/addressbook/getClassAddressbook`（`bjid=<class-id>`） | `code=0`，**49 人** |
+| 班级通讯录 `/api/addressbook/getClassAddressbook`（`bjid=<班级ID>`） | `code=0`，**49 人** |
 | 通讯录页面 `ContactsActivity` | 新增；「我的 → 班级通讯录」，支持同步与拨号 |
 | 课表去重 | 服务端按周次分段返回 231 行，合并为 **21 门**同一门课（周范围取并集） |
 | 首页「今日课程」 | 渲染真实课程：数据结构/某教师、马克思主义基本原理/某教师、某教师 等，共 5 节 |
@@ -1882,7 +1882,7 @@ mCurrentFocus = Lawnchair（登录成功自动 finish 回主界面）
 # 落盘核对（run-as cn.ztu.campus cat shared_prefs/api_config.xml）
   sessionUserId=202500000001  sessionKey=FD7FA48C…（非空）
   userName=某同学  className=25级计算机科学与技术1班  department=物理与信息工程学院
-  classId=<class-id>  uniqueCode=<uuid>-…  aesKey=<aes-key>
+  classId=<班级ID>  uniqueCode=<UUID>  aesKey=<Base64 16 字节>
 
 # remote_cache.xml
   courses = 数据库原理…（21 门，6967 chars）

@@ -410,7 +410,15 @@ public class Repository {
                     + (TextUtils.isEmpty(Identity.of(context).className) ? "本班" : Identity.of(context).className)
                     + "」。";
         }
-        ApiResult result = new SchoolApi(new ApiClient(cfg)).classAddressbook(classId);
+        // 只允许查「登录返回/接口反查得到的本班 ID」。
+        // 这条防护针对的是被改造/被脚本调用的场景：接口本身只校验 bjid 参数，
+        // 拿到别的班的 ID 就能取走整班姓名+学号+手机号。这里把 bjid 锁死在 ownClassId 上，
+        // 让「换一个 ID 就能查别的班」在本客户端内不成立。
+        String ownClassId = cfg.classId == null ? "" : cfg.classId.trim();
+        if (!TextUtils.isEmpty(ownClassId) && !ownClassId.equals(classId)) {
+            return "已拒绝：只能同步本班通讯录。";
+        }
+        ApiResult result = new SchoolApi(new ApiClient(cfg)).classAddressbook(ownClassId.isEmpty() ? classId : ownClassId);
         if (!result.isSuccess() || TextUtils.isEmpty(result.data)) {
             return "班级通讯录获取失败：" + result.summary();
         }
