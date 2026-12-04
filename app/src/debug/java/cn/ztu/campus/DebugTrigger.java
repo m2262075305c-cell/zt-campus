@@ -84,9 +84,157 @@ public class DebugTrigger extends BroadcastReceiver {
                     return;
                 }
 
-
-                // 快讯：走生产同一套 NewsSource（拉 tab → 按当前 tab 拉列表 → 落盘）。
-                if ("news".equals(mode)) {
+        // 诊断：探测通讯录/校园黄页相关端点，确认教师通讯录在哪个路径、结构如何。
+        if ("addressbook".equals(mode)) {
+            // 诊断：dump getInitData 完整结构（它是数组不是对象），逐个分组打印字段。
+            ApiConfig cfg = new ApiConfig(app);
+            out.append("mode=addressbook\n");
+            if (!cfg.hasSession()) { out.append("NOT_LOGGED_IN\n"); return; }
+            cn.ztu.campus.net.ApiResult init =
+                    new cn.ztu.campus.net.SchoolApi(new cn.ztu.campus.net.ApiClient(cfg)).addressbookInit();
+            out.append("getInitData code=").append(init.code).append('\n');
+            String data = init.data == null ? "" : init.data;
+            out.append("len=").append(data.length()).append('\n');
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(data);
+                out.append("groups=").append(arr.length()).append('\n');
+                for (int i = 0; i < arr.length(); i++) {
+                    org.json.JSONObject g = arr.optJSONObject(i);
+                    if (g == null) continue;
+                    String type = g.optString("type", "?");
+                    String gname = g.optString("name", "?");
+                    out.append("\n[group ").append(i).append("] type=").append(type)
+                       .append(" name=").append(gname).append('\n');
+                    java.util.Iterator<String> it = g.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        if ("name".equals(k) || "type".equals(k)) continue;
+                        Object v = g.opt(k);
+                        if (v instanceof org.json.JSONArray) {
+                            org.json.JSONArray a = (org.json.JSONArray) v;
+                            out.append("  ").append(k).append(": array[").append(a.length()).append("]\n");
+                            if (a.length() > 0) {
+                                String s0 = String.valueOf(a.opt(0));
+                                out.append("    [0]=").append(s0.length() > 500 ? s0.substring(0,500) : s0).append('\n');
+                            }
+                        } else if (v instanceof org.json.JSONObject) {
+                            String s0 = String.valueOf(v);
+                            out.append("  ").append(k).append(": obj=").append(s0.length() > 300 ? s0.substring(0,300) : s0).append('\n');
+                        } else {
+                            out.append("  ").append(k).append(": ").append(String.valueOf(v)).append('\n');
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                out.append("parse ex: ").append(e.getMessage()).append('\n');
+            }
+            // 追加：打印 group0（校园黄页）完整原始 JSON，与黄页相关端点探测
+            try {
+                org.json.JSONArray arr2 = new org.json.JSONArray(data);
+                out.append("\n=== group0 raw ===");
+                out.append(String.valueOf(arr2.opt(0)));
+                out.append("\n");
+            } catch (Exception ignored) { }
+            cn.ztu.campus.net.ApiClient api2 = new cn.ztu.campus.net.ApiClient(cfg);
+            String[] yp = {
+                "/api/addressbook/getYellowPage",
+                "/api/addressbook/yellowPage",
+                "/api/addressbook/getYellowPageList",
+                "/api/addressbook/getSchoolDepartment",
+                "/api/addressbook/getAllContacts"
+            };
+            for (String u : yp) {
+                cn.ztu.campus.net.ApiResult rr = api2.get(u);
+                out.append("--- ").append(u).append(" code=").append(rr.code)
+                   .append(" len=").append(rr.data == null ? 0 : rr.data.length());
+                if ("0".equals(rr.code) && rr.data != null && !rr.data.isEmpty()) {
+                    String d0 = rr.data;
+                    out.append(" data=").append(d0.length() > 300 ? d0.substring(0,300) : d0);
+                }
+                out.append('\n');
+            }
+            // 追加：打印 group4（任课老师）全部条目，确认字段一致性
+            try {
+                org.json.JSONArray arr4 = new org.json.JSONArray(data);
+                for (int i = 0; i < arr4.length(); i++) {
+                    org.json.JSONObject g = arr4.optJSONObject(i);
+                    if (g == null || !"myCourseTeachers".equals(g.optString("type"))) continue;
+                    org.json.JSONArray ts = g.optJSONArray("myCourseTeachers");
+                    out.append("\n=== myCourseTeachers ").append(ts == null ? 0 : ts.length()).append(" 条 ===\n");
+                    if (ts != null) for (int k = 0; k < ts.length(); k++) {
+                        out.append("  [").append(k).append("] ").append(String.valueOf(ts.opt(k))).append('\n');
+                    }
+                }
+            } catch (Exception ignored) { }
+            // 探测：有没有「按学号/姓名查单个学生」的独立接口
+            cn.ztu.campus.net.ApiClient apiS = new cn.ztu.campus.net.ApiClient(new ApiConfig(app));
+            String[] stuProbes = {
+                "/api/addressbook/getStudentInfo",
+                "/api/addressbook/searchStudent",
+                "/api/addressbook/getStudentByNo",
+                "/api/addressbook/queryStudent",
+                "/api/student/info",
+                "/api/student/search"
+            };
+            out.append("\n=== 学生查询端点探测 ===\n");
+            for (String u : stuProbes) {
+                cn.ztu.campus.net.ApiResult rr = apiS.get(u);
+                out.append("--- ").append(u).append(" code=").append(rr.code)
+                   .append(" len=").append(rr.data == null ? 0 : rr.data.length()).append('\n');
+            }
+            return;
+        }
+        if ("jwxtmenu".equals(mode)) {
+            // 诊断：抓教务首页菜单树，找出所有功能入口（含可能的教师查询）。
+            out.append("mode=jwxtmenu\n");
+            String cookie = android.webkit.CookieManager.getInstance().getCookie("https://jwxt.ztu.edu.cn");
+            out.append("hasCookie=").append(cookie != null && !cookie.isEmpty()).append('\n');
+            if (cookie == null || cookie.isEmpty()) {
+                out.append("NO_JWXT_COOKIE\n");
+                return;
+            }
+            try {
+                java.net.URL u = new java.net.URL(cn.ztu.campus.net.JwxtClient.JWXT_MENU_URL);
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+                c.setRequestProperty("Cookie", cookie);
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(20000);
+                c.setInstanceFollowRedirects(false);
+                int st = c.getResponseCode();
+                out.append("menu http=").append(st).append('\n');
+                if (st == 200) {
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                    in.close();
+                    String html = bo.toString("UTF-8");
+                    out.append("htmlLen=").append(html.length()).append('\n');
+                    // 提取所有 clickMenu 与 href，找出功能入口
+                    java.util.regex.Matcher m1 = java.util.regex.Pattern
+                            .compile("clickMenu\\(\\s*['\"]([A-Za-z0-9_]+)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]").matcher(html);
+                    int cnt = 0;
+                    while (m1.find() && cnt < 120) {
+                        out.append("MENU ").append(m1.group(1)).append(" | ").append(m1.group(2)).append('\n');
+                        cnt++;
+                    }
+                    out.append("menuCount=").append(cnt).append('\n');
+                    // 找含「教师/老师/教职工」的链接
+                    out.append("--- 含教师关键字的片段 ---\n");
+                    java.util.regex.Matcher m2 = java.util.regex.Pattern
+                            .compile("['\"]([^'\"]{0,60}(?:教师|老师|教职工)[^'\"]{0,60})['\"]").matcher(html);
+                    int c2 = 0;
+                    while (m2.find() && c2 < 40) {
+                        out.append("  KW ").append(m2.group(1)).append('\n');
+                        c2++;
+                    }
+                }
+            } catch (Exception e) {
+                out.append("EX ").append(e.getClass().getSimpleName()).append(' ').append(e.getMessage()).append('\n');
+            }
+            return;
+        }
+        if ("news".equals(mode)) {
                     cn.ztu.campus.data.NewsSource source = new cn.ztu.campus.data.NewsSource(app);
                     String tabsMessage = source.syncTabs();
                     String syncMessage = source.sync(source.currentTabId());
@@ -685,5 +833,36 @@ public class DebugTrigger extends BroadcastReceiver {
     private static String trim(String value, int max) {
         if (value == null) return "(null)";
         return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    /** 诊断辅助：打印 JSON 结构（顶层 key、数组长度、首条样本）。 */
+    private static void dumpStructure(StringBuilder out, String data) {
+        if (data == null || data.isEmpty()) { out.append("  (empty)\n"); return; }
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(data);
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = o.opt(k);
+                if (v instanceof org.json.JSONArray) {
+                    org.json.JSONArray a = (org.json.JSONArray) v;
+                    out.append("  ").append(k).append(": array[").append(a.length()).append("]\n");
+                    if (a.length() > 0) {
+                        String s0 = String.valueOf(a.opt(0));
+                        out.append("    [0]=").append(s0.length() > 400 ? s0.substring(0, 400) : s0).append('\n');
+                    }
+                } else if (v instanceof org.json.JSONObject) {
+                    out.append("  ").append(k).append(": object -> ");
+                    org.json.JSONObject sub = (org.json.JSONObject) v;
+                    java.util.Iterator<String> it2 = sub.keys();
+                    while (it2.hasNext()) out.append(it2.next()).append(' ');
+                    out.append('\n');
+                } else {
+                    out.append("  ").append(k).append(": ").append(String.valueOf(v)).append('\n');
+                }
+            }
+        } catch (Exception e) {
+            out.append("  not-json head=").append(data.length() > 300 ? data.substring(0, 300) : data).append('\n');
+        }
     }
 }

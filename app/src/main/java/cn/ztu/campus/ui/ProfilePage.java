@@ -75,6 +75,8 @@ public class ProfilePage implements Page {
         support.addView(actionRow("热水", "查余额、开关热水设备（趣智校园）", this::openHotWater));
         support.addView(Ui.divider(activity));
         support.addView(actionRow("班级通讯录", "同步本班同学名单、院系与联系方式", this::openContacts));
+        support.addView(actionRow("任课教师", "本学期在上的课的老师，可查手机号并拨号", this::openTeachers));
+        support.addView(Ui.divider(activity));
         support.addView(Ui.divider(activity));
         support.addView(actionRow("统一身份认证登录教务", "登录后自动同步真实课表与成绩（密码只在校方页面输入）", this::openCasLogin));
         support.addView(Ui.divider(activity));
@@ -270,6 +272,10 @@ public class ProfilePage implements Page {
 
     private void openContacts() {
         activity.startActivity(new Intent(activity, ContactsActivity.class));
+    }
+
+    private void openTeachers() {
+        activity.startActivity(new Intent(activity, CourseTeachersActivity.class));
     }
 
     /** 清空缓存：只删远端缓存，登录会话与自定义课程保留，下次进前台重新同步。 */

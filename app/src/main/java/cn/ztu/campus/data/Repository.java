@@ -430,6 +430,92 @@ public class Repository {
         return "班级通讯录已更新：" + contacts.size() + " 人";
     }
 
+    /**
+     * 拉取本学期任课教师。
+     *
+     * <p>数据在 {@code getInitData} 返回数组里 {@code type=myCourseTeachers} 那一组，
+     * 字段 {@code myCourseTeachers}。实测 15 条，含 userName/phone/course/sex/userId。</p>
+     *
+     * <p><b>范围说明</b>：这是「我这学期在上的课的老师」，不是全校教师。
+     * 学校接口没有全校教师通讯录（yellowPage 是空壳，多个候选端点均返回 null）。
+     * 实现在这里如实反映这一点，不假装能拿到全量。</p>
+     *
+     * @return 同步说明（给界面显示用）
+     */
+    public String syncCourseTeachers() {
+        ApiConfig cfg = new ApiConfig(context);
+        if (!cfg.hasSession()) return "未登录移动平台：请先登录后再同步。";
+        ApiResult result = new SchoolApi(new ApiClient(cfg)).addressbookInit();
+        if (!"0".equals(result.code) || TextUtils.isEmpty(result.data)) {
+            return "任课教师获取失败：" + result.summary();
+        }
+        List<Models.CourseTeacher> teachers = parseCourseTeachers(result.data);
+        cache.edit()
+                .putString("courseTeachers", toJsonCourseTeachers(teachers))
+                .putString("courseTeachersMeta", new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
+                        .format(new Date()) + " · " + teachers.size() + " 位")
+                .apply();
+        return "任课教师已更新：" + teachers.size() + " 位";
+    }
+
+    /** 已落盘的任课教师（不联网）。 */
+    public List<Models.CourseTeacher> getCourseTeachers() {
+        List<Models.CourseTeacher> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(cache.getString("courseTeachers", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                out.add(new Models.CourseTeacher(o.optString("userId"), o.optString("name"),
+                        o.optString("course"), o.optString("phone"), o.optString("sex")));
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public String courseTeachersMeta() {
+        return cache.getString("courseTeachersMeta", "尚未同步");
+    }
+
+    /** 从 getInitData 的数组里取出 myCourseTeachers 组。 */
+    private List<Models.CourseTeacher> parseCourseTeachers(String data) {
+        List<Models.CourseTeacher> out = new ArrayList<>();
+        try {
+            JSONArray groups = new JSONArray(data);
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject g = groups.optJSONObject(i);
+                if (g == null) continue;
+                if (!"myCourseTeachers".equals(g.optString("type"))) continue;
+                JSONArray list = g.optJSONArray("myCourseTeachers");
+                if (list == null) continue;
+                for (int k = 0; k < list.length(); k++) {
+                    JSONObject t = list.optJSONObject(k);
+                    if (t == null) continue;
+                    String name = t.optString("userName", "").trim();
+                    if (name.isEmpty()) continue;
+                    out.add(new Models.CourseTeacher(
+                            t.optString("userId", "").trim(),
+                            name,
+                            t.optString("course", "").trim(),
+                            t.optString("phone", "").trim(),
+                            t.optString("sex", "").trim()));
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private String toJsonCourseTeachers(List<Models.CourseTeacher> teachers) {
+        JSONArray arr = new JSONArray();
+        for (Models.CourseTeacher t : teachers) {
+            try {
+                arr.put(new JSONObject()
+                        .put("userId", t.userId).put("name", t.name)
+                        .put("course", t.course).put("phone", t.phone).put("sex", t.sex));
+            } catch (Exception ignored) { }
+        }
+        return arr.toString();
+    }
+
     public List<Models.Contact> getContacts() {
         List<Models.Contact> result = new ArrayList<>();
         try {

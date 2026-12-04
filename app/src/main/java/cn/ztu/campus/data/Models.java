@@ -291,6 +291,42 @@ public final class Models {
 
 
     /** 班级通讯录条目（实测字段：XM 姓名、XH 学号、BMMC 部门、SJHM 手机、BJID 班级）。 */
+    /**
+     * 任课教师（本学期）。
+     *
+     * <p>数据来源：{@code /api/addressbook/getInitData} 返回数组里
+     * {@code type=myCourseTeachers} 那一组的 {@code myCourseTeachers} 字段。
+     * 实测字段：userName 姓名 / phone 手机号 / course 任教课程 / sex 性别 / userId 工号。</p>
+     *
+     * <p>范围：只有本学期在上的课的老师（实测 15 位），不是全校教师。
+     * 学校接口没有提供全校教师通讯录（校园黄页 yellowPage 是空壳）。</p>
+     */
+    public static class CourseTeacher {
+        public String userId;
+        public String name;
+        public String course;
+        public String phone;
+        public String sex;
+
+        public CourseTeacher(String userId, String name, String course, String phone, String sex) {
+            this.userId = userId;
+            this.name = name;
+            this.course = course;
+            this.phone = phone;
+            this.sex = sex;
+        }
+
+        /** 展示用：姓名（空则"未命名"）。 */
+        public String displayName() {
+            return name == null || name.trim().isEmpty() ? "未命名教师" : name.trim();
+        }
+
+        /** 展示用：课程（去掉尾部空格）。 */
+        public String displayCourse() {
+            return course == null ? "" : course.trim();
+        }
+    }
+
     public static class Contact {
         public String id;
         public String name;
