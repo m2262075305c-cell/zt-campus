@@ -19,7 +19,11 @@ import java.util.List;
  * N2155 查询空闲教室 / N255010 选课名单查询 / N253512 自主选课 /
  * N1532 个人培养方案 / N401605 学生评价 / N100801 查询个人信息 /
  * N105515 学生学业情况查询 / N105505 学籍预警查询 / N255720 重修课程查询 /
- * N155015 教学日历查看 / N824203 学生退书申请 / N253520 教材预订。</p>
+ * N155015 教学日历查看。</p>
+ *
+ * <p><b>已剔除</b>：N100801「查询个人信息」（xsgrxxwh_cxXsGrxx.html）实测报错
+ * 「请求的方法 cxXsGrxx 在对象 XsxxwhAction 中未定义」；N100808 同路径另一入口
+ * 是「个人信息维护」申请表单，不是查询。两者都不能当查询页用。</p>
  */
 public final class JwxtFeatures {
     /** 一个教务功能页。 */
@@ -71,9 +75,6 @@ public final class JwxtFeatures {
         list.add(new Feature("N255720", "重修课程查询",
                 B + "/cxkccx/cxkccx_cxCxkccxIndex.html?gnmkdm=N255720&layout=default",
                 "可重修的课程与安排"));
-        list.add(new Feature("N100801", "查询个人信息",
-                B + "/xsxxxggl/xsgrxxwh_cxXsGrxx.html?gnmkdm=N100801&layout=default",
-                "学号、专业、入学年月等"));
         list.add(new Feature("N155015", "教学日历查看",
                 B + "/jsjxrl/jsjxrl_cxJsjxrlCkIndex.html?gnmkdm=N155015&layout=default",
                 "查看教学日历与周次安排"));
