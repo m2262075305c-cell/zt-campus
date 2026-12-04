@@ -23,6 +23,9 @@
             android:exported="true"
             tools:replace="android:exported" />
         <activity
+            android:name=".ui.JwxtDomProbeActivity"
+            android:exported="true" />
+        <activity
             android:name=".ui.ApiSettingsActivity"
             android:exported="true"
             tools:replace="android:exported" />
