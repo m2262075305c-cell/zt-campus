@@ -97,7 +97,16 @@ public final class JwxtClient {
 
     /** 是否已登录教务（Cookie 存在且能进教学菜单）。 */
     public static boolean hasSession() {
-        String cookie = CookieManager.getInstance().getCookie(JWXT);
+        // CookieManager.getCookie() 是【按路径匹配】的，不是按域返回全部。
+        // 正方的 JSESSIONID 带的 path 是 /jwglxt，所以传根地址 JWXT（https://jwxt.ztu.edu.cn）
+        // 只能拿到 route 这种 path=/ 的 Cookie，永远看不到 JSESSIONID ——
+        // 结果就是教务明明登录成功、数据也同步了，hasSession() 却恒为 false，
+        // 页面显示「教务未登录」，同步还会错走移动平台分支（1.9.21 修）。
+        String cookie = CookieManager.getInstance().getCookie(JWXT + "/jwglxt/");
+        if (TextUtils.isEmpty(cookie)) {
+            // 兜底：某些 ROM 对路径匹配更严格，退回域根再试一次。
+            cookie = CookieManager.getInstance().getCookie(JWXT);
+        }
         return !TextUtils.isEmpty(cookie) && cookie.toLowerCase().contains("jsessionid");
     }
 
