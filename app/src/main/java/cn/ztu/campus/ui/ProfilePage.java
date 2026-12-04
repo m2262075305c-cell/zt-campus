@@ -78,6 +78,12 @@ public class ProfilePage implements Page {
         support.addView(actionRow("任课教师", "本学期在上的课的老师，可查手机号并拨号", this::openTeachers));
         support.addView(Ui.divider(activity));
         support.addView(Ui.divider(activity));
+        // 教务学生功能（WebView 内嵌，带 gnmkdm 菜单码，实测 200）
+        for (cn.ztu.campus.data.JwxtFeatures.Feature f : cn.ztu.campus.data.JwxtFeatures.all()) {
+            support.addView(actionRow(f.title, f.summary, () -> openJwxtPage(f.title, f.path)));
+            support.addView(Ui.divider(activity));
+        }
+        support.addView(Ui.divider(activity));
         support.addView(actionRow("统一身份认证登录教务", "登录后自动同步真实课表与成绩（密码只在校方页面输入）", this::openCasLogin));
         support.addView(Ui.divider(activity));
         support.addView(actionRow("清空自定义课程", "只清空自己添加的课程", this::confirmClearCourses));
@@ -276,6 +282,13 @@ public class ProfilePage implements Page {
 
     private void openTeachers() {
         activity.startActivity(new Intent(activity, CourseTeachersActivity.class));
+    }
+
+    private void openJwxtPage(String title, String path) {
+        android.content.Intent it = new android.content.Intent(activity, JwxtPageActivity.class);
+        it.putExtra(JwxtPageActivity.EXTRA_TITLE, title);
+        it.putExtra(JwxtPageActivity.EXTRA_PATH, path);
+        activity.startActivity(it);
     }
 
     /** 清空缓存：只删远端缓存，登录会话与自定义课程保留，下次进前台重新同步。 */

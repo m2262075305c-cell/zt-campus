@@ -42,6 +42,10 @@
             android:exported="false"
             android:label="热水" />
         <activity
+            android:name=".ui.JwxtPageActivity"
+            android:exported="false"
+            android:label="教务" />
+        <activity
             android:name=".ui.CourseTeachersActivity"
             android:exported="false"
             android:label="任课教师" />

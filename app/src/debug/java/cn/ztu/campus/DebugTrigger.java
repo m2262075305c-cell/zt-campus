@@ -187,7 +187,19 @@ public class DebugTrigger extends BroadcastReceiver {
         if ("jwxtmenu".equals(mode)) {
             // 诊断：抓教务首页菜单树，找出所有功能入口（含可能的教师查询）。
             out.append("mode=jwxtmenu\n");
-            String cookie = android.webkit.CookieManager.getInstance().getCookie("https://jwxt.ztu.edu.cn");
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.flush();
+            String cookie = cm.getCookie("https://jwxt.ztu.edu.cn");
+            String cookie2 = cm.getCookie("http://jwxt.ztu.edu.cn");
+            String cookie3 = cm.getCookie("https://jwxt.ztu.edu.cn/jwglxt/xtgl/index_initMenu.html");
+            out.append("cookie[1]=").append(cookie == null ? "null" : cookie.replaceAll("(?<==)[^;]{6,}", "***")).append('\n');
+            out.append("cookie[2]=").append(cookie2 == null ? "null" : "len=" + cookie2.length()).append('\n');
+            out.append("cookie[3]=").append(cookie3 == null ? "null" : "len=" + cookie3.length()).append('\n');
+            if (cookie == null || cookie.isEmpty() || !cookie.toLowerCase().contains("jsessionid")) {
+                if (cookie3 != null && !cookie3.isEmpty()) cookie = cookie3;
+                else if (cookie2 != null && !cookie2.isEmpty()) cookie = cookie2;
+            }
             out.append("hasCookie=").append(cookie != null && !cookie.isEmpty()).append('\n');
             if (cookie == null || cookie.isEmpty()) {
                 out.append("NO_JWXT_COOKIE\n");
@@ -202,6 +214,15 @@ public class DebugTrigger extends BroadcastReceiver {
                 c.setInstanceFollowRedirects(false);
                 int st = c.getResponseCode();
                 out.append("menu http=").append(st).append('\n');
+                out.append("cookieLen=").append(cookie.length()).append('\n');
+                out.append("cookieNames=");
+                for (String seg : cookie.split(";")) {
+                    int eq = seg.indexOf('=');
+                    out.append(eq > 0 ? seg.substring(0, eq).trim() : seg.trim()).append(' ');
+                }
+                out.append('\n');
+                String loc = c.getHeaderField("Location");
+                out.append("302-> ").append(loc == null ? "(none)" : loc).append('\n');
                 if (st == 200) {
                     java.io.InputStream in = c.getInputStream();
                     java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -215,7 +236,15 @@ public class DebugTrigger extends BroadcastReceiver {
                             .compile("clickMenu\\(\\s*['\"]([A-Za-z0-9_]+)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]").matcher(html);
                     int cnt = 0;
                     while (m1.find() && cnt < 120) {
-                        out.append("MENU ").append(m1.group(1)).append(" | ").append(m1.group(2)).append('\n');
+                        // 取 clickMenu 之前最近的可见文本作为菜单名（HTML 里通常是 <span>名称</span> 或 a 标签文字）
+                        int startPos = Math.max(0, m1.start() - 500);
+                        String before = html.substring(startPos, m1.start());
+                        String label = "";
+                        java.util.regex.Matcher lm = java.util.regex.Pattern
+                                .compile(">([^<>]{2,20})</(?:span|a)>[^<]*$").matcher(before);
+                        if (lm.find()) label = lm.group(1).trim();
+                        out.append("MENU ").append(m1.group(1)).append(" | ").append(label)
+                           .append(" | ").append(m1.group(2)).append('\n');
                         cnt++;
                     }
                     out.append("menuCount=").append(cnt).append('\n');
@@ -231,6 +260,117 @@ public class DebugTrigger extends BroadcastReceiver {
                 }
             } catch (Exception e) {
                 out.append("EX ").append(e.getClass().getSimpleName()).append(' ').append(e.getMessage()).append('\n');
+            }
+            return;
+        }
+        if ("jwxtprobe".equals(mode)) {
+            // 诊断：逐个访问教务菜单里的学生功能页，确认账号真的能打开（不是只有菜单声明）。
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.flush();
+            String cookie = cm.getCookie("https://jwxt.ztu.edu.cn/jwglxt/");
+            if (cookie == null || !cookie.toLowerCase().contains("jsessionid")) {
+                cookie = cm.getCookie("https://jwxt.ztu.edu.cn");
+            }
+            out.append("cookieLen=").append(cookie == null ? 0 : cookie.length()).append('\n');
+            if (cookie == null || !cookie.toLowerCase().contains("jsessionid")) {
+                out.append("NO_JWXT_SESSION\n");
+                return;
+            }
+            String base = "https://jwxt.ztu.edu.cn/jwglxt";
+            String[][] pages = {
+                {"/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default", "选课-志愿选课"},
+                {"/xkcx/xkmdcx_cxXkmdcxIndex.html?gnmkdm=N255010&layout=default", "选课结果查询"},
+                {"/jcdggl/jcck_cxXstssqIndex.html?gnmkdm=N824203&layout=default", "空教室查询"},
+                {"/xspyfagl/xspyfaxxwh_cxXsPyfaxxwhIndex.html?gnmkdm=N1532&layout=default", "培养方案"},
+                {"/xspjgl/xspj_cxXspjIndex.html?gnmkdm=N401605&layout=default", "学生评教"},
+                {"/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default", "学籍信息"},
+                {"/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N253508&layout=default", "课表(对照)"},
+                {"/cjcx/cjcx_cxDgXscj.html?gnmkdm=N305005&layout=default", "成绩(对照)"}
+            };
+            for (String[] pg : pages) {
+                String url = base + pg[0];
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    c.setRequestProperty("Cookie", cookie);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(15000);
+                    c.setInstanceFollowRedirects(false);
+                    int st = c.getResponseCode();
+                    java.io.InputStream in = st == 200 ? c.getInputStream() : c.getErrorStream();
+                    int len = 0;
+                    String head = "";
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] b = new byte[8192]; int n;
+                        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                        in.close();
+                        byte[] raw = bo.toByteArray();
+                        len = raw.length;
+                        String body = new String(raw, "UTF-8");
+                        head = body.replaceAll("\\s+", " ").substring(0, Math.min(160, body.length()));
+                    }
+                    out.append(String.format("%-26s %-28s HTTP %-3d len=%-7d %s\n",
+                            pg[1], pg[0], st, len, head));
+                } catch (Exception e) {
+                    out.append(pg[1]).append(" ").append(pg[0]).append(" EX ").append(e.getMessage()).append('\n');
+                }
+            }
+            return;
+        }
+        if ("jwxttitles".equals(mode)) {
+            // 诊断：逐个抓教务菜单页的 <title>，用页面自称的名字，而不是靠路径缩写猜。
+            android.webkit.CookieManager cm2 = android.webkit.CookieManager.getInstance();
+            cm2.flush();
+            String ck2 = cm2.getCookie("https://jwxt.ztu.edu.cn/jwglxt/");
+            if (ck2 == null || !ck2.toLowerCase().contains("jsessionid")) { out.append("NO_SESSION\n"); return; }
+            String base2 = "https://jwxt.ztu.edu.cn";
+            String[][] ms = {
+                {"N824203","/jwglxt/jcdggl/jcck_cxXstssqIndex.html?gnmkdm=N824203&layout=default"},
+                {"N255010","/jwglxt/xkcx/xkmdcx_cxXkmdcxIndex.html?gnmkdm=N255010&layout=default"},
+                {"N1532","/jwglxt/xspyfagl/xspyfaxxwh_cxXsPyfaxxwhIndex.html?gnmkdm=N1532&layout=default"},
+                {"N401605","/jwglxt/xspjgl/xspj_cxXspjIndex.html?gnmkdm=N401605&layout=default"},
+                {"N100801","/jwglxt/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default"},
+                {"N253512","/jwglxt/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default"},
+                {"N255720","/jwglxt/cxkccx/cxkccx_cxCxkccxIndex.html?gnmkdm=N255720&layout=default"},
+                {"N253520","/jwglxt/xsxk/tjxkyzb_cxXkResultTjxkYzb.html?gnmkdm=N253520&layout=default"},
+                {"N401650","/jwglxt/xspjgl/kcgcpj_cxKcgcpjxxIndex.html?gnmkdm=N401650&layout=default"},
+                {"N105505","/jwglxt/xjyj/xjyj_cxXjyjIndex.html?gnmkdm=N105505&layout=default"},
+                {"N155015","/jwglxt/jsjxrl/jsjxrl_cxJsjxrlCkIndex.html?gnmkdm=N155015&layout=default"},
+                {"N402505","/jwglxt/wjdcgl/wjdc_cxWjdcIndex.html?gnmkdm=N402505&layout=default"},
+                {"N2155","/jwglxt/cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155&layout=default"},
+                {"N105515","/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default"}
+            };
+            for (String[] m : ms) {
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base2 + m[1]).openConnection();
+                    c.setRequestProperty("Cookie", ck2);
+                    c.setConnectTimeout(15000); c.setReadTimeout(15000);
+                    int st = c.getResponseCode();
+                    java.io.InputStream in = st == 200 ? c.getInputStream() : c.getErrorStream();
+                    String title = "?";
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] b = new byte[8192]; int n;
+                        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                        in.close();
+                        String body = new String(bo.toByteArray(), "UTF-8");
+                        // title 是 &nbsp;，改取正文里第一个像标题的中文串
+                        String noTag = body.replaceAll("<script[\\s\\S]*?</script>", " ")
+                                            .replaceAll("<style[\\s\\S]*?</style>", " ")
+                                            .replaceAll("<[^>]+>", " ")
+                                            .replaceAll("&nbsp;", " ")
+                                            .replaceAll("\\s+", " ")
+                                            .trim();
+                        java.util.regex.Matcher tm = java.util.regex.Pattern
+                                .compile("[\\u4e00-\\u9fa5][\\u4e00-\\u9fa5（）()、·]{2,24}").matcher(noTag);
+                        if (tm.find()) title = tm.group().trim();
+                        // 只保留前 120 字，便于判断
+                        if (title.length() > 60) title = title.substring(0, 60);
+                    }
+                    out.append(m[0]).append(" | ").append(title).append(" | ").append(m[1]).append('\n');
+                } catch (Exception e) {
+                    out.append(m[0]).append(" | EX ").append(e.getMessage()).append('\n');
+                }
             }
             return;
         }
