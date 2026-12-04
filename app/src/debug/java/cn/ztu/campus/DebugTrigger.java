@@ -374,6 +374,33 @@ public class DebugTrigger extends BroadcastReceiver {
             }
             return;
         }
+        if ("jwxtdump".equals(mode)) {
+            // 把指定教务页的 HTML 原文写到外部目录，供本地分析结构（写原生解析器前必做）。
+            String pth = extras == null ? null : extras.getString("path");
+            if (pth == null) { out.append("need --es path\n"); return; }
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.flush();
+            String ck = cm.getCookie("https://jwxt.ztu.edu.cn/jwglxt/");
+            if (ck == null || !ck.toLowerCase().contains("jsessionid")) { out.append("NO_SESSION\n"); return; }
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL("https://jwxt.ztu.edu.cn" + pth).openConnection();
+                c.setRequestProperty("Cookie", ck);
+                c.setConnectTimeout(20000); c.setReadTimeout(20000);
+                int st = c.getResponseCode();
+                java.io.InputStream in = st == 200 ? c.getInputStream() : c.getErrorStream();
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                if (in != null) { byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) > 0) bo.write(b, 0, n); in.close(); }
+                java.io.File dir = app.getExternalFilesDir(null);
+                java.io.File f = new java.io.File(dir, "dump.html");
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(f, false);
+                fo.write(bo.toByteArray()); fo.close();
+                out.append("status=").append(st).append(" bytes=").append(bo.size()).append("\n");
+                out.append("file=").append(f.getAbsolutePath()).append("\n");
+            } catch (Exception e) { out.append("EX ").append(e.getMessage()).append('\n'); }
+            return;
+        }
         if ("news".equals(mode)) {
                     cn.ztu.campus.data.NewsSource source = new cn.ztu.campus.data.NewsSource(app);
                     String tabsMessage = source.syncTabs();

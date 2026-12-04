@@ -78,6 +78,9 @@ public class ProfilePage implements Page {
         support.addView(actionRow("任课教师", "本学期在上的课的老师，可查手机号并拨号", this::openTeachers));
         support.addView(Ui.divider(activity));
         support.addView(Ui.divider(activity));
+        // 学业概况：原生界面（解析服务端渲染的摘要）
+        support.addView(actionRow("学业概况", "GPA、修读门数（原生界面）", this::openAcademic));
+        support.addView(Ui.divider(activity));
         // 教务学生功能（WebView 内嵌，带 gnmkdm 菜单码，实测 200）
         for (cn.ztu.campus.data.JwxtFeatures.Feature f : cn.ztu.campus.data.JwxtFeatures.all()) {
             support.addView(actionRow(f.title, f.summary, () -> openJwxtPage(f.title, f.path)));
@@ -278,6 +281,10 @@ public class ProfilePage implements Page {
 
     private void openContacts() {
         activity.startActivity(new Intent(activity, ContactsActivity.class));
+    }
+
+    private void openAcademic() {
+        activity.startActivity(new android.content.Intent(activity, JwxtAcademicActivity.class));
     }
 
     private void openTeachers() {

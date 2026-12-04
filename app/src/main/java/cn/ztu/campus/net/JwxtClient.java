@@ -1292,6 +1292,36 @@ public final class JwxtClient {
         String body = "";
     }
 
+    /**
+     * 取任意教务页面的 HTML 原文（登录态下）。
+     *
+     * <p>用于原生界面解析：有些页面的数据是服务端渲染在 HTML 里的
+     * （例如学业情况页的 GPA/门数摘要），没有独立 JSON 端点。</p>
+     *
+     * @param path 形如 {@code /jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default}
+     * @return 页面 HTML；失败返回 null
+     */
+    public static String fetchPageHtml(String path) {
+        if (TextUtils.isEmpty(path)) return null;
+        try {
+            String url = path.startsWith("http") ? path : JWXT + path;
+            Resp resp = get(url);
+            if (resp == null || resp.status != 200) {
+                Log.w(TAG, "fetchPageHtml 非 200: " + shortUrl(url) + " status=" + (resp == null ? -1 : resp.status));
+                return null;
+            }
+            // 落到登录页说明会话失效
+            if (resp.body != null && resp.body.contains("login_slogin")) {
+                Log.w(TAG, "fetchPageHtml 命中登录页，会话已失效");
+                return null;
+            }
+            return resp.body;
+        } catch (Exception exc) {
+            Log.w(TAG, "fetchPageHtml 异常: " + exc.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     private static Resp get(String url) throws Exception {
         return request(url, null);
     }
