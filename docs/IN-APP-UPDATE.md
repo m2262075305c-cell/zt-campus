@@ -1,7 +1,7 @@
 # 应用内更新配置说明
 
-> 1.9.14 起支持「App 内检查更新 → 直接下载 → 调起安装」，全程不打开浏览器，
-> 界面不出现任何 GitHub 地址。
+> 1.9.14 起支持「App 内检查更新 → 直接下载 → 调起安装」。1.9.23 起下载失败时
+> 可由用户主动选择浏览器打开官方 Release，不会在界面展示仓库地址。
 
 ---
 
@@ -42,8 +42,8 @@ updateRepo=zt-campus
 `app/build.gradle`：
 
 ```groovy
-versionCode 52          // 每次 +1，必须递增
-versionName '1.9.21'    // 用户看到的版本号
+versionCode 54          // 每次 +1，必须递增
+versionName '1.9.23'    // 用户看到的版本号
 ```
 
 ### 2. 出包
@@ -55,12 +55,12 @@ powershell -ExecutionPolicy Bypass -File .\release.ps1
 ### 3. 建 Release（tag 必须是 v开头+版本号）
 
 1. 打开 `https://github.com/你的用户名/zt-campus/releases/new`
-2. **Choose a tag** 填 `v1.9.21` → Create new tag
-3. 标题填 `昭院通 1.9.21`
-4. **Attach binaries** → 上传 `artifacts/ZTCampus-1.9.21.apk`
+2. **Choose a tag** 填 `v1.9.23` → Create new tag
+3. 标题填 `昭院通 1.9.23`
+4. **Attach binaries** → 上传 `artifacts/ZTCampus-1.9.23.apk`
 5. Publish release
 
-**只执行 `git push origin v1.9.21` 不够。** Tag 只是 Git 标签，`/releases/latest`
+**只执行 `git push origin v1.9.23` 不够。** Tag 只是 Git 标签，`/releases/latest`
 只读取已经 Publish 的正式 Release；草稿和 Pre-release 也不会成为 latest。
 
 ### 4. 就完成了
@@ -84,7 +84,11 @@ GET api.github.com/repos/{owner}/{repo}/releases/latest
   ↓是
 弹窗「发现新版本」→ [立即更新] / [以后再说]
   ↓ 立即更新
-ProgressDialog 显示百分比 → 下载到 cache/update/
+ProgressDialog 显示百分比 → 官方源优先，失败自动切换多个镜像
+  ↓
+每个来源独立保存 .part 残片 → 支持断点续传
+  ↓
+按 GitHub Release 的 size + SHA-256 校验，失败绝不调起安装
   ↓
 检查「安装未知应用」权限 → 没有则引导去系统设置
   ↓
@@ -128,17 +132,28 @@ App 会检测并引导到系统设置页，用户开启后返回即可继续。
 
 这是**系统强制要求**，无法绕过，也不用担心——正常用户都能理解。
 
-### 下载文件的校验
+### 国内网络与下载文件的校验
 
-下载完成后会检查文件大小（小于 100KB 判定为失败并删除），
-避免半个文件交给安装器导致「解析包时出现问题」。
+1.9.23 起下载器按「GitHub 官方源 → ghfast.top → gh-proxy.com → gh.llkk.cc」
+顺序尝试，每个来源最多重试一次。公共镜像的可用性会随网络变化，失败会自动换下一条线路；
+这不是学校接口的镜像，也不会把教务或账号请求发给第三方。
 
-更严格的方案是校验 SHA-256，但需要在 Release 里额外提供摘要文件，
-考虑到 HTTPS 传输本身已有完整性保护，当前够用。
+检查更新 API 仍只访问 GitHub 官方接口，连接超时 12 秒、读取超时 15 秒，网络异常自动重试一次；
+版本号、下载地址和 SHA-256 摘要均不采用第三方镜像返回的元数据。
+
+官方源和镜像都支持 Range 断点续传，残片按来源分别保存。下载完成后同时校验：
+
+- GitHub Release asset 的 `size`（有值时必须完全相等）；
+- GitHub Release asset 的 `digest`（`sha256:` 后的 64 位十六进制）。
+
+镜像只有在 API 返回有效 SHA-256 时才会启用；摘要不符的文件会删除并拒绝安装。
+没有摘要时仍可用官方源，但不会信任任何镜像。下载失败可点「重试」继续，
+或点「浏览器下载」打开官方 Release。
 
 ### 更新包在哪
 
-`/data/data/cn.ztu.campus/cache/update/`，每次下载前会清空旧包，不会堆垃圾。
+`/data/data/cn.ztu.campus/cache/update/`。失败时保留当前版本的 `.part` 残片用于续传，
+成功后会清理其它线路的残片；不会把残片当作 APK 安装。
 
 ---
 
@@ -162,7 +177,15 @@ App 会检测并引导到系统设置页，用户开启后返回即可继续。
 
 ---
 
-## 七、1.9.21 修复说明
+## 七、1.9.23 国内网络修复
+
+针对国内访问 GitHub 慢、连接中断和更新失败后只能重新下载的问题，加入多镜像回退、
+分来源断点续传和 Release SHA-256 校验。镜像只用于传输，文件真实性仍以 GitHub
+API 返回的摘要为准。老版本需要先安装包含本修复的 1.9.23 或更高版本，之后才能使用新下载策略。
+
+---
+
+## 八、1.9.21 修复说明
 
 实测 1.9.19 与 1.9.20 旧 APK 的 dex 中更新类数量均为 0：构建时仓库地址是占位符，
 R8 将更新模块整体删除。这两版无法靠发布 Release 恢复更新检查，用户需要**手动下载并

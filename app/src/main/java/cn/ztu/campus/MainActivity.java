@@ -98,24 +98,25 @@ public class MainActivity extends Activity {
 
     /**
      * App 内更新：后台下载 APK 到私有目录，完成后直接调起系统安装器。
-     * 全程不打开浏览器，界面上也不出现任何仓库地址。
+     * 正常下载不离开 App；失败时由用户主动选择浏览器下载官方包。
      */
-    private void startInAppUpdate(String version, String url) {
-        if (url == null || url.isEmpty()) {
+    private void startInAppUpdate(cn.ztu.campus.update.UpdateChecker.Info info) {
+        if (info == null || info.downloadUrl == null || info.downloadUrl.isEmpty()) {
             android.widget.Toast.makeText(this, "暂时拿不到更新包，请稍后再试",
                     android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         final android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
         progress.setTitle("正在下载更新");
-        progress.setMessage("版本 " + version);
+        progress.setMessage("版本 " + info.version);
         progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
         progress.setIndeterminate(false);
         progress.setMax(100);
         progress.setCancelable(false);
         progress.show();
 
-        cn.ztu.campus.update.ApkUpdater.download(this, url, version,
+        cn.ztu.campus.update.ApkUpdater.download(this, info.downloadUrl, info.version,
+                info.downloadSize, info.downloadSha256,
                 new cn.ztu.campus.update.ApkUpdater.Progress() {
                     @Override
                     public void onProgress(int percent) {
@@ -136,11 +137,24 @@ public class MainActivity extends Activity {
                     public void onFailed(String reason) {
                         runOnUiThread(() -> {
                             if (progress.isShowing()) progress.dismiss();
-                            android.widget.Toast.makeText(MainActivity.this,
-                                    "下载失败：" + reason, android.widget.Toast.LENGTH_LONG).show();
+                            showUpdateDownloadFailed(info, reason);
                         });
                     }
                 });
+    }
+
+    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info,
+                                          String reason) {
+        String detail = reason == null || reason.trim().isEmpty() ? "网络连接失败" : reason.trim();
+        if (detail.length() > 500) detail = detail.substring(0, 500) + "…";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("更新包下载失败")
+                .setMessage(detail + "\n\n可重试继续下载，或改用浏览器打开官方 Release。")
+                .setPositiveButton("重试", (d, w) -> startInAppUpdate(info))
+                .setNeutralButton("浏览器下载", (d, w) ->
+                        cn.ztu.campus.update.UpdateChecker.openDownload(this, info))
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     /**
@@ -160,7 +174,7 @@ public class MainActivity extends Activity {
                                 + "，可更新到 " + info.version + "。\n\n"
                                 + "下载完成后会直接调起安装，本地数据不会丢。")
                         .setPositiveButton("立即更新", (d, w) ->
-                                startInAppUpdate(info.version, info.downloadUrl))
+                                startInAppUpdate(info))
                         .setNegativeButton("以后再说", (d, w) ->
                                 cn.ztu.campus.update.UpdateChecker.skipVersion(this, info.version))
                         .show();

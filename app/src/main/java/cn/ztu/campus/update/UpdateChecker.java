@@ -45,7 +45,8 @@ public final class UpdateChecker {
     private static final boolean ENABLED = !"YOUR_GITHUB_NAME".equals(OWNER) && !OWNER.isEmpty();
 
     private static final String API = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
-    private static final int TIMEOUT = 8000;
+    private static final int CONNECT_TIMEOUT = 12000;
+    private static final int READ_TIMEOUT = 15000;
     /** 两次检查的最小间隔：一天。避免每次冷启动都打 GitHub。 */
     private static final long CHECK_TTL_MS = 24L * 60L * 60L * 1000L;
     private static final String KEY_LAST_CHECK = "update_last_check";
@@ -60,12 +61,17 @@ public final class UpdateChecker {
         public final String notes;
         public final String downloadUrl;
         public final String pageUrl;
+        public final long downloadSize;
+        public final String downloadSha256;
 
-        Info(String version, String notes, String downloadUrl, String pageUrl) {
+        Info(String version, String notes, String downloadUrl, String pageUrl,
+             long downloadSize, String downloadSha256) {
             this.version = version;
             this.notes = notes;
             this.downloadUrl = downloadUrl;
             this.pageUrl = pageUrl;
+            this.downloadSize = downloadSize;
+            this.downloadSha256 = downloadSha256;
         }
     }
 
@@ -102,7 +108,7 @@ public final class UpdateChecker {
             Info info = null;
             String error = "";
             try {
-                info = fetch();
+                info = fetchWithRetry();
                 store.putString(KEY_LAST_CHECK, String.valueOf(System.currentTimeMillis()));
                 // 自动检查遵守「以后再说」；用户主动点「检查更新」时必须允许重新查看。
                 if (!force && info != null) {
@@ -155,12 +161,26 @@ public final class UpdateChecker {
 
     // ───────────────────────── 网络 ─────────────────────────
 
+    /** 国内网络偶发超时，网络异常重试一次；404 等业务结果由 fetch 直接抛出，不重复请求。 */
+    private static Info fetchWithRetry() throws Exception {
+        try {
+            return fetch();
+        } catch (java.io.IOException first) {
+            try {
+                return fetch();
+            } catch (Exception second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
+    }
+
     private static Info fetch() throws Exception {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(API).openConnection();
-            conn.setConnectTimeout(TIMEOUT);
-            conn.setReadTimeout(TIMEOUT);
+            conn.setConnectTimeout(CONNECT_TIMEOUT);
+            conn.setReadTimeout(READ_TIMEOUT);
             conn.setRequestMethod("GET");
             // GitHub API 要求带 UA，否则返回 403。
             conn.setRequestProperty("User-Agent", "ZTCampus/" + BuildConfig.VERSION_NAME);
@@ -179,25 +199,28 @@ public final class UpdateChecker {
 
             String notes = json.optString("body", "");
             String pageUrl = json.optString("html_url", "");
-            String apkUrl = pickApk(json.optJSONArray("assets"));
-            return new Info(remoteVersion, notes, apkUrl, pageUrl);
+            JSONObject apk = pickApk(json.optJSONArray("assets"));
+            String apkUrl = apk == null ? "" : apk.optString("browser_download_url", "");
+            long size = apk == null ? 0L : apk.optLong("size", 0L);
+            String sha256 = apk == null ? "" : DownloadPolicy.normalizeSha256(apk.optString("digest", ""));
+            return new Info(remoteVersion, notes, apkUrl, pageUrl, size, sha256);
         } finally {
             if (conn != null) conn.disconnect();
         }
     }
 
-    /** 从 assets 里找 .apk 的下载直链；没有就返回空串。 */
-    private static String pickApk(JSONArray assets) {
-        if (assets == null) return "";
+    /** 从 assets 里找 .apk，保留下载地址、大小和 GitHub 提供的 SHA-256。 */
+    private static JSONObject pickApk(JSONArray assets) {
+        if (assets == null) return null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.optJSONObject(i);
             if (asset == null) continue;
             String name = asset.optString("name", "");
             if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) continue;
             String url = asset.optString("browser_download_url", "");
-            if (!url.isEmpty()) return url;
+            if (!url.isEmpty()) return asset;
         }
-        return "";
+        return null;
     }
 
     private static String readAll(InputStream in) throws Exception {

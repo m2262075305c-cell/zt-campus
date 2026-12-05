@@ -472,7 +472,7 @@ public class ProfilePage implements Page {
         builder.show();
     }
 
-    /** App 内下载并安装：不打开浏览器，界面上不出现任何仓库地址。 */
+    /** App 内下载并安装；失败时由用户主动选择浏览器下载官方包。 */
     private void downloadAndInstall(cn.ztu.campus.update.UpdateChecker.Info info) {
         if (info.downloadUrl == null || info.downloadUrl.isEmpty()) {
             Toast.makeText(activity, "暂时拿不到更新包，请稍后再试", Toast.LENGTH_SHORT).show();
@@ -487,6 +487,7 @@ public class ProfilePage implements Page {
         progress.setCancelable(false);
         progress.show();
         cn.ztu.campus.update.ApkUpdater.download(activity, info.downloadUrl, info.version,
+                info.downloadSize, info.downloadSha256,
                 new cn.ztu.campus.update.ApkUpdater.Progress() {
                     @Override
                     public void onProgress(int percent) {
@@ -507,10 +508,24 @@ public class ProfilePage implements Page {
                     public void onFailed(String reason) {
                         activity.runOnUiThread(() -> {
                             if (progress.isShowing()) progress.dismiss();
-                            Toast.makeText(activity, "下载失败：" + reason, Toast.LENGTH_LONG).show();
+                            showUpdateDownloadFailed(info, reason);
                         });
                     }
                 });
+    }
+
+    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info,
+                                          String reason) {
+        String detail = reason == null || reason.trim().isEmpty() ? "网络连接失败" : reason.trim();
+        if (detail.length() > 500) detail = detail.substring(0, 500) + "…";
+        new AlertDialog.Builder(activity)
+                .setTitle("更新包下载失败")
+                .setMessage(detail + "\n\n可重试继续下载，或改用浏览器打开官方 Release。")
+                .setPositiveButton("重试", (d, w) -> downloadAndInstall(info))
+                .setNeutralButton("浏览器下载", (d, w) ->
+                        cn.ztu.campus.update.UpdateChecker.openDownload(activity, info))
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void showAbout() {
