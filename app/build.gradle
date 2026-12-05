@@ -107,4 +107,7 @@ dependencies {
     // 只用到 decode 那一小块，R8 会把 encoder/生成器裁掉。
     // 许可证：Apache License 2.0，见 docs/THIRD_PARTY_NOTICES.md。
     implementation files('libs/zxing-core-3.5.3.jar')
+
+    // 支付宝官方 App Pay SDK：热水账户充值。AAR 随仓库分发，保持离线可构建。
+    implementation files('libs/alipaysdk-android-15.8.42.aar')
 }

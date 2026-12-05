@@ -118,6 +118,19 @@ public final class HotWaterPolicy {
         return BigDecimal.valueOf(value).setScale(3, RoundingMode.HALF_UP).doubleValue();
     }
 
+    /**
+     * 账户余额（元）。带 Str 后缀的字段单位是元，不带 Str 的账户字段单位是毫元。
+     * 返回 null 表示服务端没有可识别的余额，调用方必须显示“—”，不能当成 0。
+     */
+    public static Double balanceYuan(JSONObject payload) {
+        Double value = firstNumber(payload, true,
+                "accountRealMoneyStr", "accountMoneyStr", "balanceMoneyStr", "realMoneyStr");
+        if (value != null) return value;
+        value = firstNumber(payload, false, "accountRealMoney", "accountMoney");
+        if (value != null) return value;
+        return firstNumber(payload, true, "money", "balance");
+    }
+
     private static Boolean reportedOnline(JSONObject json) {
         String[] keys = {"isOnline", "online", "deviceOnline", "onlineStatus", "tcpDeviceOnline"};
         for (String key : keys) {
@@ -182,6 +195,14 @@ public final class HotWaterPolicy {
 
     /* ---------------- 账单（ServerBills.kt parse） ---------------- */
 
+    /** 账单接口要求完整的 yyyy-MM，不能只传两位月份。 */
+    public static String billQueryMonth(int year, int month) {
+        if (year < 1 || month < 1 || month > 12) {
+            throw new IllegalArgumentException("Invalid bill month");
+        }
+        return String.format(Locale.CHINA, "%04d-%02d", year, month);
+    }
+
     /**
      * 账单数组：data 可能是 JSONArray，也可能是含 list/records 的 JSONObject。
      *
@@ -206,16 +227,28 @@ public final class HotWaterPolicy {
      * <p>源码 parseAmount 用 BigDecimal(value).movePointRight(3) 转成毫元存，
      * 说明服务端给的就是元。1.9.19 之前除了 1000，显示成了实际值的 1/1000。</p>
      */
-    public static double amountYuan(String raw) {
-        if (raw == null) return 0;
+    public static BigDecimal amountYuan(String raw) {
+        if (raw == null) return null;
         String s = raw.trim();
-        if (s.isEmpty()) return 0;
+        if (s.isEmpty()) return null;
         try {
-            double v = Double.parseDouble(s);
-            return v >= 0 ? v : 0;
+            BigDecimal value = new BigDecimal(s);
+            return value.signum() >= 0 ? value : null;
         } catch (Exception e) {
-            return 0;
+            return null;
         }
+    }
+
+    /** 用十进制求和，避免二进制浮点误差让总额少显示一分钱。 */
+    public static BigDecimal billTotalYuan(JSONArray list) {
+        if (list == null) return null;
+        BigDecimal total = BigDecimal.ZERO;
+        for (int i = 0; i < list.length(); i++) {
+            BigDecimal amount = amountYuan(text(billOf(list.optJSONObject(i)), "consumeMoney"));
+            if (amount == null) return null;
+            total = total.add(amount);
+        }
+        return total;
     }
 
     /* ---------------- 消息（ServerMessages.kt parse） ---------------- */

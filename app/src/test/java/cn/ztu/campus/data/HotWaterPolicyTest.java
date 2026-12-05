@@ -56,7 +56,36 @@ public class HotWaterPolicyTest {
         assertNotNull(HotWaterPolicy.errorOf(null));
     }
 
+    @Test
+    public void balanceUsesFormattedYuanBeforeMilliYuan() {
+        assertEquals(4.52, HotWaterPolicy.balanceYuan(obj(
+                "{\"data\":{\"accountRealMoneyStr\":\"4.52\",\"accountRealMoney\":0}}")), 0.0001);
+        assertEquals(4.52, HotWaterPolicy.balanceYuan(obj(
+                "{\"data\":{\"accountRealMoney\":4520}}")), 0.0001);
+        assertEquals(4.52, HotWaterPolicy.balanceYuan(obj(
+                "{\"data\":{\"wallet\":{\"accountMoneyStr\":\"¥4.52\"}}}")), 0.0001);
+    }
+
+    @Test
+    public void missingBalanceIsUnknownNotZero() {
+        assertNull(HotWaterPolicy.balanceYuan(obj("{\"data\":{}}")));
+        assertNull(HotWaterPolicy.balanceYuan(null));
+        assertEquals(0.0, HotWaterPolicy.balanceYuan(obj(
+                "{\"data\":{\"accountRealMoneyStr\":\"0.00\"}}")), 0.0001);
+    }
+
     /* ---------------- 账单（源码 ServerBills.kt） ---------------- */
+
+    @Test
+    public void billQueryIncludesYearAndZeroPaddedMonth() {
+        assertEquals("2026-12", HotWaterPolicy.billQueryMonth(2026, 12));
+        assertEquals("2027-01", HotWaterPolicy.billQueryMonth(2027, 1));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void billQueryRejectsInvalidMonth() {
+        HotWaterPolicy.billQueryMonth(2026, 13);
+    }
 
     @Test
     public void billDataMayBeArray() {
@@ -98,11 +127,24 @@ public class HotWaterPolicyTest {
     public void consumeMoneyIsYuanNotMilliYuan() {
         // 源码 parseAmount 用 movePointRight(3)，说明服务端给的是元。
         // 1.9.19 之前除了 1000，1.50 元会显示成 0.0015 元。
-        assertEquals(1.50, HotWaterPolicy.amountYuan("1.50"), 0.0001);
-        assertEquals(28.80, HotWaterPolicy.amountYuan("28.80"), 0.0001);
-        assertEquals(0.0, HotWaterPolicy.amountYuan("0"), 0.0001);
-        assertEquals(0.0, HotWaterPolicy.amountYuan(""), 0.0001);
-        assertEquals(0.0, HotWaterPolicy.amountYuan(null), 0.0001);
+        assertEquals("1.50", HotWaterPolicy.amountYuan("1.50").toPlainString());
+        assertEquals("28.80", HotWaterPolicy.amountYuan("28.80").toPlainString());
+        assertEquals("0", HotWaterPolicy.amountYuan("0").toPlainString());
+        assertNull(HotWaterPolicy.amountYuan(""));
+        assertNull(HotWaterPolicy.amountYuan(null));
+        assertNull(HotWaterPolicy.amountYuan("not-a-number"));
+    }
+
+    @Test
+    public void billTotalUsesDecimalArithmeticAndRejectsUnknownAmounts() {
+        JSONArray rows = new JSONArray();
+        String[] amounts = {"0.10", "0.19", "3.10", "0.43", "0.26", "0.34", "0.36", "0.22"};
+        for (String amount : amounts) {
+            rows.put(obj("{\"consumeMoney\":\"" + amount + "\"}"));
+        }
+        assertEquals("5.00", HotWaterPolicy.billTotalYuan(rows).toPlainString());
+        rows.put(obj("{\"consumeMoney\":\"\"}"));
+        assertNull(HotWaterPolicy.billTotalYuan(rows));
     }
 
     /* ---------------- 消息（源码 ServerMessages.kt） ---------------- */

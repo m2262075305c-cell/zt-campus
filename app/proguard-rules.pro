@@ -49,6 +49,9 @@
 -keep,allowoptimization class cn.ztu.campus.ui.HotWaterActivity {
     public <init>(...);
 }
+-keep,allowoptimization class cn.ztu.campus.ui.HotWaterRechargeActivity {
+    public <init>(...);
+}
 
 # ---- 自定义 View：由 Framework 按构造签名实例化（充气/恢复状态路径）----
 # GlassDrawable 是 Drawable，不走 XML 充气，但保住构造避免边角问题。

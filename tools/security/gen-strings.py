@@ -83,6 +83,7 @@ STRINGS = [
     "/settlement/recharge/package/list",             # 55 充值档位
     "/settlement/recharge/pay/mode",                 # 56 支付方式
     "/user/info",                                    # 57 用户信息
+    "/settlement/alipay/recharge/balance",           # 58 创建支付宝充值订单
 ]
 
 

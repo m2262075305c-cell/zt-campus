@@ -47,7 +47,7 @@ quzhi-campus-third-party-4.0.0/android_hotwater/app/src/main/java/cn/qzxy/hotwat
 | 账单 | 166 | `/order/query/account/bill/list` | `HotWaterApi.billList()` |
 | **支付方式** | 52 | `/settlement/recharge/pay/mode` | `HotWaterApi.rechargeOptions()` |
 | **充值档位** | 55 | `/settlement/recharge/package/list` | `HotWaterApi.rechargePackages()` |
-| 创建充值单 | 58 | `/settlement/alipay/recharge/balance` | **刻意不实现**（会真实扣款） |
+| 创建充值单 | 58 | `/settlement/alipay/recharge/balance` | `HotWaterApi.createRecharge()`，仅在用户确认后调用 |
 
 **加粗的 7 条是 1.9.20 修正的**：1.9.18 按方法名猜的路径全是错的。
 
@@ -103,6 +103,7 @@ if (!response.optBoolean("success") || (hasErrorCode && errorCode != 0)) throw .
 
 优先 `accountRealMoneyStr` / `accountMoneyStr` / `balanceMoneyStr` / `realMoneyStr`（**元**），
 否则 `accountRealMoney` / `accountMoney`（**毫元**）。
+账户弹窗与主页统一使用 `/account/wallet/money`；取不到余额显示“—”，不得把缺省值当成 `0.00`。
 
 ### 账单（ServerBills.kt parse）
 
@@ -119,6 +120,8 @@ val amountMilliYuan = parseAmount(text(bill, "consumeMoney"))
 
 要点：data 可能是数组也可能是对象；条目可能包一层 `consumeBillDTO`；
 **consumeMoney 是元，不是毫元**（昭院通原来除了 1000，显示成了 1/1000）。
+请求参数 `month` 必须是完整的 `yyyy-MM`（例如 `2026-12`），不能只传 `12`。
+明细与合计使用 BigDecimal 计算；金额字段缺失或不可解析时显示“—”，合计也不得用 0 冒充。
 
 ### 消息（ServerMessages.kt parse）
 
@@ -133,6 +136,21 @@ text("pushId") / text("pushTitle") / text("pushTime") / text("pushContent") / te
 val data = payload.optJSONArray("data")     // data 直接是数组
 row.optLong("typeId") / row.optString("amount") / row.optString("givenMoney")
 ```
+
+1.9.23 修复了 `rechargeOptions()` 与 `rechargePackages()` 的 SecureStrings 下标写反问题；
+两者分别以 56、55 为准，并有 `SecureStringsTest` 固定映射。
+
+### 支付宝充值（RechargeProtocol.kt / MainActivity.kt）
+
+- 仅当支付方式 `data.payWay` 包含 `2` 时开放支付宝；金额只能选服务端合法档位。
+- 金额范围为 0.01—10000 元、最多两位小数，归一化后不使用科学计数法。
+- 签名仅覆盖 `loginCode`、`payWay=2`、`rechargeMoney`、`telPhone` 四项，
+  按此顺序拼接键和值，末尾加 `sign-kailu=`，再取小写 MD5。
+- `/settlement/alipay/recharge/balance` 只由用户点击确认后调用一次；不自动重试、不跟随重定向。
+- 返回的签名订单串原样交给支付宝官方 `PayTask.payV2()`，不写日志、不落盘、不重复消费。
+- 9000 / 8000 / 6001 / 6002 / 4000 / 5000 分别映射成功、处理中、取消、网络异常、失败、重复请求；
+  其它或 SDK 异常一律显示结果未知，绝不能谎报失败或成功。
+- 无论 SDK 返回什么，都不在本地直接加余额；重新请求 `/account/wallet/money` 核实到账。
 
 ### 绑定校验（NearbyDevicePayload.kt parseBinding）
 

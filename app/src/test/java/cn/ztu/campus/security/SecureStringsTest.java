@@ -65,6 +65,9 @@ public class SecureStringsTest {
         assertEquals("/open/auth/login", SecureStrings.s(8));
         assertEquals("/api/schedule/scheduleOfTerm", SecureStrings.s(14));
         assertEquals("/api/grade/gradeList", SecureStrings.s(18));
+        assertEquals("/settlement/recharge/package/list", SecureStrings.s(55));
+        assertEquals("/settlement/recharge/pay/mode", SecureStrings.s(56));
+        assertEquals("/settlement/alipay/recharge/balance", SecureStrings.s(58));
         // 1.9.4 修过的考试端点，别被改回 404 的那个
         assertEquals("/jwglxt/kwgl/kscx_cxXsksxxIndex.html", SecureStrings.s(42));
     }

@@ -2,11 +2,12 @@
 
 ## 当前构建产物
 
-昭院通除 Android SDK 与 Java 标准库外，**仅引入一个第三方库**（1.9.18 起）：
+昭院通除 Android SDK 与 Java 标准库外，引入以下随仓库分发的二进制依赖：
 
 | 组件 | 版本 | 来源 | 许可证 | 用途 |
 |---|---|---|---|---|
 | ZXing Core | 3.5.3 | `app/libs/zxing-core-3.5.3.jar`（Maven Central 下载后随仓库分发） | **Apache License 2.0** | 二维码解码（扫码绑定热水设备） |
+| 支付宝 Android SDK | 15.8.42 | `app/libs/alipaysdk-android-15.8.42.aar`（Maven Central 官方构件） | 支付宝 SDK 服务条款 | 热水账户 App Pay 充值 |
 
 **不引入 AndroidX / Kotlin / Flutter**：相机取帧用系统 `Camera2` + `ImageReader` 自己实现，
 不使用 `androidx.camera`。ZXing 只用到 `MultiFormatReader` / `HybridBinarizer` /
@@ -14,6 +15,10 @@
 
 Apache License 2.0 与项目自身的 MIT 许可证兼容（Apache-2.0 → MIT 为宽松方向，允许再分发，
 需保留版权与许可证声明；本文件与 jar 内 `META-INF` 即为该保留）。
+
+支付宝 SDK 官方文档与条款：<https://opendocs.alipay.com/open/204>。
+SDK 的 AAR 自带 Manifest 组件、queries 与 consumer ProGuard 规则；本项目不修改其二进制内容。
+SHA-256：`A6C301708B59A3A7CDA843CF02E7B3B0B44AFD96819F0A18890322E9868ABF28`。
 
 应用图标与其余界面均由本项目独立实现。
 

@@ -172,7 +172,8 @@ public class HotWaterApi {
         q.put("version", c.version);
         JSONObject json = getJson(cn.ztu.campus.security.SecureStrings.s(28), q);
         if (json == null) return -1;
-        return balanceYuan(json);
+        Double value = cn.ztu.campus.data.HotWaterPolicy.balanceYuan(json);
+        return value == null ? -1 : value;
     }
 
     /** 查询设备信息。 */
@@ -290,7 +291,7 @@ public class HotWaterApi {
         return getJsonWithAccount(cn.ztu.campus.security.SecureStrings.s(52), q, String.valueOf(c.projectId));
     }
 
-    /* ---------------- 充值（只查询，不提交扣款）---------------- */
+    /* ---------------- 充值 ---------------- */
 
     /**
      * 源码 RechargeProtocol.auth(config)：8 个字段，version 固定 6.5.28。
@@ -311,18 +312,26 @@ public class HotWaterApi {
 
     /** 支付方式（源码 rechargeOptions → /settlement/recharge/pay/mode）。 */
     public static JSONObject rechargeOptions(HotWaterConfig c) {
-        return getJson(cn.ztu.campus.security.SecureStrings.s(55), rechargeAuth(c));
+        return getJson(cn.ztu.campus.security.SecureStrings.s(56), rechargeAuth(c));
     }
 
     /** 充值档位（源码 rechargePackages → /settlement/recharge/package/list）。 */
     public static JSONObject rechargePackages(HotWaterConfig c) {
-        return getJson(cn.ztu.campus.security.SecureStrings.s(56), rechargeAuth(c));
+        return getJson(cn.ztu.campus.security.SecureStrings.s(55), rechargeAuth(c));
     }
 
     /**
-     * 刻意不实现 createRecharge：那会创建真实支付订单并可能扣款。
-     * 充值属于资金操作，由用户在学校/趣智官方渠道完成，本 App 只读展示。
+     * 创建支付宝充值订单。只能由用户在充值页确认金额后调用，调用方不得自动重试。
      */
+    public static JSONObject createRecharge(HotWaterConfig c, String amount) {
+        String normalized = cn.ztu.campus.data.RechargePolicy.normalizeAmount(amount);
+        if (normalized == null) throw new IllegalArgumentException("请选择有效充值金额");
+        Map<String, String> form = rechargeAuth(c);
+        form.put("payWay", "2");
+        form.put("rechargeMoney", normalized);
+        form.put("signature", cn.ztu.campus.data.RechargePolicy.orderSignature(c, normalized));
+        return parse(postPaymentForm(cn.ztu.campus.security.SecureStrings.s(58), form));
+    }
 
     /* ---------------- 响应字段深度查找（源码 HotWaterPayload.findNestedValue）---------------- */
 
@@ -419,61 +428,6 @@ public class HotWaterApi {
         return code != 0 ? msg + "（错误码 " + code + "）" : msg;
     }
 
-    /** 余额解析：优先 *Str（元），否则 *（毫元 /1000）。 */
-    private static double balanceYuan(JSONObject payload) {
-        if (payload == null) return -1;
-        String[] strKeys = {"accountRealMoneyStr", "accountMoneyStr", "balanceMoneyStr", "realMoneyStr"};
-        for (String key : strKeys) {
-            Double v = findNumber(payload, key);
-            if (v != null) return v;
-        }
-        String[] milliKeys = {"accountRealMoney", "accountMoney"};
-        for (String key : milliKeys) {
-            Double v = findNumber(payload, key);
-            if (v != null) return v / 1000.0;
-        }
-        Double v = findNumber(payload, "money");
-        if (v == null) v = findNumber(payload, "balance");
-        return v == null ? -1 : v;
-    }
-
-    /** 深度查找数值字段。 */
-    private static Double findNumber(Object value, String key) {
-        if (value instanceof JSONObject) {
-            JSONObject obj = (JSONObject) value;
-            if (obj.has(key) && !obj.isNull(key)) {
-                Object v = obj.opt(key);
-                return toDouble(v);
-            }
-            java.util.Iterator<String> it = obj.keys();
-            while (it.hasNext()) {
-                Double found = findNumber(obj.opt(it.next()), key);
-                if (found != null) return found;
-            }
-            return null;
-        } else if (value instanceof org.json.JSONArray) {
-            org.json.JSONArray arr = (org.json.JSONArray) value;
-            for (int i = 0; i < arr.length(); i++) {
-                Double found = findNumber(arr.opt(i), key);
-                if (found != null) return found;
-            }
-            return null;
-        }
-        return null;
-    }
-
-    private static Double toDouble(Object v) {
-        if (v == null) return null;
-        try {
-            if (v instanceof Number) return ((Number) v).doubleValue();
-            String s = v.toString().trim().replace("¥", "").replace(",", "");
-            if (s.isEmpty()) return null;
-            return Double.parseDouble(s);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     /* ---------------- HTTP ---------------- */
 
     /** 源码 accountHeaders：这几个账户类端点必须带 Config-Project / Config-Keys。 */
@@ -512,6 +466,15 @@ public class HotWaterApi {
     }
 
     private static String postForm(String endpoint, Map<String, String> form) {
+        return postForm(endpoint, form, false);
+    }
+
+    /** 支付下单禁用连接复用与重定向，且只执行一次，降低网络异常时重复下单的风险。 */
+    private static String postPaymentForm(String endpoint, Map<String, String> form) {
+        return postForm(endpoint, form, true);
+    }
+
+    private static String postForm(String endpoint, Map<String, String> form, boolean payment) {
         StringBuilder body = new StringBuilder();
         if (form != null) {
             boolean first = true;
@@ -521,16 +484,26 @@ public class HotWaterApi {
                 first = false;
             }
         }
-        return request("POST", BASE_URL + endpoint, body.toString(), "application/x-www-form-urlencoded;charset=UTF-8", null);
+        return request("POST", BASE_URL + endpoint, body.toString(),
+                "application/x-www-form-urlencoded;charset=UTF-8", null, payment);
     }
 
     private static String request(String method, String url, String body, String contentType, String configProject) {
+        return request(method, url, body, contentType, configProject, false);
+    }
+
+    private static String request(String method, String url, String body, String contentType,
+                                  String configProject, boolean payment) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setRequestMethod(method);
             conn.setConnectTimeout(TIMEOUT);
             conn.setReadTimeout(TIMEOUT);
+            if (payment) {
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("Connection", "close");
+            }
             conn.setRequestProperty("User-Agent", UA);
             conn.setRequestProperty("Accept", "application/json, text/plain, */*");
             // 源码 accountHeaders：Config-Project 可空，Config-Keys 必须有。
@@ -541,9 +514,11 @@ public class HotWaterApi {
                 conn.setRequestProperty("Config-Keys", CONFIG_KEYS);
             }
             if (body != null) {
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", contentType);
-                conn.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+                if (payment) conn.setFixedLengthStreamingMode(bytes.length);
+                conn.getOutputStream().write(bytes);
             }
             int status = conn.getResponseCode();
             InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();

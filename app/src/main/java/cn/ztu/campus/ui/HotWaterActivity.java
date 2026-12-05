@@ -155,7 +155,7 @@ public class HotWaterActivity extends Activity {
         moreCard.addView(Ui.divider(this));
         moreCard.addView(actionRow("账户信息", "余额、绑定手机与项目信息", this::showAccount));
         moreCard.addView(Ui.divider(this));
-        moreCard.addView(actionRow("充值", "查看充值档位（不在本 App 内付款）", this::showRecharge));
+        moreCard.addView(actionRow("充值", "支付宝充值与到账查询", this::showRecharge));
         body.addView(moreCard);
 
         if (config.isComplete()) refresh();
@@ -288,6 +288,10 @@ public class HotWaterActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_RECHARGE) {
+            if (resultCode == RESULT_OK && config.isComplete()) refresh();
+            return;
+        }
         if (requestCode == REQ_SCAN) {
             if (resultCode == RESULT_OK && data != null) {
                 String sn = data.getStringExtra(ScanActivity.EXTRA_SN_CODE);
@@ -504,6 +508,7 @@ public class HotWaterActivity extends Activity {
 
     private static final int REQ_SCAN = 3001;
     private static final int REQ_BLE = 3002;
+    private static final int REQ_RECHARGE = 3003;
     private NearbyDeviceScanner nearby;
 
     /* ---------------- 账单 / 消息 / 账户 / 充值 ---------------- */
@@ -534,14 +539,16 @@ public class HotWaterActivity extends Activity {
     private void showBills() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
         final java.util.Calendar cal = java.util.Calendar.getInstance();
-        final String month = String.format(java.util.Locale.CHINA, "%02d", cal.get(java.util.Calendar.MONTH) + 1);
+        final int year = cal.get(java.util.Calendar.YEAR);
+        final int month = cal.get(java.util.Calendar.MONTH) + 1;
+        final String queryMonth = cn.ztu.campus.data.HotWaterPolicy.billQueryMonth(year, month);
         runBusy("正在查询账单…");
         worker.execute(() -> {
-            final JSONObject json = HotWaterApi.billList(config, month);
+            final JSONObject json = HotWaterApi.billList(config, queryMonth);
             ui.post(() -> {
                 busy = false;
                 StringBuilder sb = new StringBuilder();
-                sb.append(month).append(" 月账单\n\n");
+                sb.append(year).append(" 年 ").append(month).append(" 月账单\n\n");
                 String apiError = apiError(json);
                 if (apiError != null) {
                     sb.append(apiError);
@@ -550,7 +557,6 @@ public class HotWaterActivity extends Activity {
                     if (list == null || list.length() == 0) {
                         sb.append("本月没有消费记录。");
                     } else {
-                        double total = 0;
                         for (int i = 0; i < list.length(); i++) {
                             JSONObject row = list.optJSONObject(i);
                             if (row == null) continue;
@@ -561,13 +567,21 @@ public class HotWaterActivity extends Activity {
                             String desc = text(bill, "description");
                             if (desc.isEmpty()) desc = "热水消费";
                             String moneyText = text(bill, "consumeMoney");
-                            double money = parseMoneyYuan(moneyText);
-                            total += money;
-                            sb.append(desc).append("  ").append(String.format(java.util.Locale.CHINA, "%.2f 元", money));
+                            java.math.BigDecimal money = parseMoneyYuan(moneyText);
+                            sb.append(desc).append("  ");
+                            if (money == null) {
+                                sb.append("—");
+                            } else {
+                                sb.append(money.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
+                                        .append(" 元");
+                            }
                             if (!date.isEmpty()) sb.append("\n  ").append(date);
                             sb.append('\n');
                         }
-                        sb.append(String.format(java.util.Locale.CHINA, "\n本月合计 %.2f 元", total));
+                        java.math.BigDecimal total = cn.ztu.campus.data.HotWaterPolicy.billTotalYuan(list);
+                        sb.append("\n本月合计 ");
+                        sb.append(total == null ? "—" : total.setScale(2,
+                                java.math.RoundingMode.HALF_UP).toPlainString() + " 元");
                     }
                 }
                 new AlertDialog.Builder(this).setTitle("账单记录").setMessage(sb.toString())
@@ -624,6 +638,7 @@ public class HotWaterActivity extends Activity {
         runBusy("正在查询账户…");
         worker.execute(() -> {
             final JSONObject info = HotWaterApi.accountInfo(config);
+            final double balance = HotWaterApi.balance(config);
             final JSONObject project = HotWaterApi.projectInfo(config);
             ui.post(() -> {
                 busy = false;
@@ -634,11 +649,16 @@ public class HotWaterActivity extends Activity {
                 } else {
                     String tel = data.optString("telephone", config.telephone);
                     sb.append("绑定手机：").append(mask(tel)).append('\n');
-                    double money = data.optDouble("accountRealMoney", data.optDouble("accountMoney", 0)) / 1000.0;
-                    sb.append(String.format(java.util.Locale.CHINA, "账户余额：%.2f 元%n", money));
                     String status = data.optString("accountStatus", "");
                     if (!status.isEmpty()) sb.append("账户状态：").append("1".equals(status) ? "正常" : status).append('\n');
                 }
+                sb.append("账户余额：");
+                if (balance >= 0) {
+                    sb.append(String.format(java.util.Locale.CHINA, "%.2f 元", balance));
+                } else {
+                    sb.append("—");
+                }
+                sb.append('\n');
                 JSONObject pdata = project == null ? null : project.optJSONObject("data");
                 if (pdata != null) {
                     String pname = pdata.optString("projectName", "");
@@ -651,47 +671,10 @@ public class HotWaterActivity extends Activity {
         });
     }
 
-    /**
-     * 充值档位（只读）。
-     *
-     * <p>解析严格按源码 RechargeProtocol.packages：
-     * data 直接是 JSONArray；字段 typeId / amount / givenMoney；
-     * amount 是元字符串，不除 1000。</p>
-     */
+    /** 充值独立成 Activity，确保支付宝调用与结果由完整页面生命周期持有。 */
     private void showRecharge() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
-        runBusy("正在查询充值档位…");
-        worker.execute(() -> {
-            final JSONObject json = HotWaterApi.rechargePackages(config);
-            ui.post(() -> {
-                busy = false;
-                StringBuilder sb = new StringBuilder();
-                String apiError = apiError(json);
-                if (apiError != null) {
-                    sb.append(apiError);
-                } else {
-                    // 源码：val data = payload.optJSONArray("data")
-                    org.json.JSONArray list = json == null ? null : json.optJSONArray("data");
-                    if (list == null || list.length() == 0) {
-                        sb.append("暂未取到充值档位。");
-                    } else {
-                        for (int i = 0; i < list.length(); i++) {
-                            JSONObject item = list.optJSONObject(i);
-                            if (item == null) continue;
-                            String amount = text(item, "amount");
-                            String gift = text(item, "givenMoney");
-                            if (amount.isEmpty()) continue;
-                            sb.append("· ").append(amount).append(" 元");
-                            if (!gift.isEmpty() && !"0".equals(gift)) sb.append("（赠 ").append(gift).append(" 元）");
-                            sb.append('\n');
-                        }
-                    }
-                }
-                sb.append("\n充值涉及资金，请到趣智校园官方 App 或学校指定渠道完成。");
-                new AlertDialog.Builder(this).setTitle("充值档位").setMessage(sb.toString())
-                        .setPositiveButton("知道了", null).show();
-            });
-        });
+        startActivityForResult(new Intent(this, HotWaterRechargeActivity.class), REQ_RECHARGE);
     }
 
     /** 按钮显示与实际操作共用 Repository.Result.action，杜绝显示关水却走进开水分支。 */
@@ -821,7 +804,7 @@ public class HotWaterActivity extends Activity {
     }
 
     /** 源码 parseAmount：consumeMoney 是元字符串，直接 BigDecimal 解析（不除 1000）。 */
-    private static double parseMoneyYuan(String raw) {
+    private static java.math.BigDecimal parseMoneyYuan(String raw) {
         return cn.ztu.campus.data.HotWaterPolicy.amountYuan(raw);
     }
 

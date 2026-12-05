@@ -129,6 +129,8 @@ FileProvider 提供 content:// → 调起系统安装器
 
 Android 8.0+ 必须让用户手动授权，否则安装器根本不弹。
 App 会检测并引导到系统设置页，用户开启后返回即可继续。
+Manifest 还必须声明 `android.permission.REQUEST_INSTALL_PACKAGES`；缺失时部分系统会在
+`canRequestPackageInstalls()` 直接抛出 SecurityException。1.9.23 已补齐该声明。
 
 这是**系统强制要求**，无法绕过，也不用担心——正常用户都能理解。
 

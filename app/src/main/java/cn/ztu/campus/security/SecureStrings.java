@@ -101,6 +101,7 @@ public final class SecureStrings {
             "dQkmGSQZFgVXXkYZOQAaSRsGBARCABQQMRskCH8ZGhtG", // 55 /settlement/recharge/package/list
             "dQkmGSQZFgVXXkYZOQAaSRsGBARCABQKdRcsCTU=", // 56 /settlement/recharge/pay/mode
             "dQ8wCCJaGgZUXw==", // 57 /user/info
+            "dQkmGSQZFgVXXkYZKgkQURsNTBMIEx0SKB0mQjIUHwlcU1c=", // 58 /settlement/alipay/recharge/balance
     };
 
     /**
