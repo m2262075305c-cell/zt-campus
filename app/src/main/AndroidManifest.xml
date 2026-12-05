@@ -38,6 +38,10 @@
             android:exported="false"
             android:label="@string/title_contacts" />
         <activity
+            android:name=".ui.CampusServicesActivity"
+            android:exported="false"
+            android:label="全部服务" />
+        <activity
             android:name=".ui.HotWaterActivity"
             android:exported="false"
             android:label="热水" />
@@ -45,6 +49,10 @@
             android:name=".ui.JwxtAcademicActivity"
             android:exported="false"
             android:label="学业概况" />
+        <activity
+            android:name=".ui.JwxtNativeActivity"
+            android:exported="false"
+            android:label="教务功能" />
         <activity
             android:name=".ui.JwxtPageActivity"
             android:exported="false"

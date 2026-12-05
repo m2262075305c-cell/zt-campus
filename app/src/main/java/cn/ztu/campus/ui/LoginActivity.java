@@ -82,7 +82,7 @@ public class LoginActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "登录昭院通"));
+        body.addView(Ui.topBar(this, "登录昭院通", this::finish));
         TextView subtitle = Ui.text(this, "使用学校账号登录，课表和通讯录会自动同步。", 15, Ui.TEXT);
         subtitle.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 24));
         body.addView(subtitle);
@@ -244,6 +244,8 @@ public class LoginActivity extends Activity {
         caption.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 7));
         parent.addView(caption);
         EditText input = Ui.input(this, hint);
+        input.setId(View.generateViewId());
+        caption.setLabelFor(input.getId());
         input.setInputType(inputType);
         input.setMaxLines(1);
         parent.addView(input);

@@ -39,6 +39,7 @@ public class HomePage implements Page {
     private final NewsSource newsSource;
     private FrameLayout root;
     private RefreshLayout refresh;
+    private ScrollView contentScroll;
 
     public HomePage(MainActivity activity, Repository repository) {
         this.activity = activity;
@@ -57,12 +58,14 @@ public class HomePage implements Page {
     public void onShow() {
         // 1.8.6 及以前的全局 news 桶只在这里迁移一次到默认 tab，之后展示一律按 tab 取。
         newsSource.migrateLegacyOnce();
+        final int scrollY = contentScroll == null ? 0 : contentScroll.getScrollY();
         root.removeAllViews();
         refresh = new RefreshLayout(activity);
         refresh.setContent(build());
         refresh.setOnRefresh(() -> activity.forceSync(this::finishRefresh));
         root.addView(refresh, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, scrollY));
     }
 
     /** 同步结束收起提示条（页面重建后新布局本来就是收起状态，这里只做兜底）。 */
@@ -72,6 +75,7 @@ public class HomePage implements Page {
 
     private View build() {
         ScrollView scroll = new ScrollView(activity);
+        contentScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         LinearLayout main = Ui.linear(activity, true);
@@ -131,9 +135,10 @@ public class HomePage implements Page {
                 new String[]{"▦", "◷", "↗", "☰"}, new int[]{0, 1, 2, 5}, new Runnable[]{
                 () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
                 this::openContacts}));
-        main.addView(serviceRow(new String[]{"账号登录", "教务登录", "同步说明", "关于"},
-                new String[]{"登", "务", "同", "关"}, new int[]{1, 3, 4, 2}, new Runnable[]{
-                this::openLogin, this::openCasLogin, this::showSyncInfo, this::showAbout}));
+        main.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学籍预警", "全部服务"},
+                new String[]{"室", "评", "警", "⋯"}, new int[]{1, 3, 4, 2}, new Runnable[]{
+                () -> openJwxtNative("N2155"), () -> openJwxtNative("N401605"),
+                () -> openJwxtNative("N105505"), this::openServices}));
 
         LinearLayout newsTitle = Ui.linear(activity, false);
         newsTitle.setGravity(Gravity.CENTER_VERTICAL);
@@ -263,6 +268,21 @@ public class HomePage implements Page {
                 Ui.dp(activity, 30), Ui.dp(activity, 30)});
         header.setBackground(bg);
 
+        if (Ui.dynamicIslandEnabled) {
+            boolean online = cn.ztu.campus.net.JwxtClient.hasSession();
+            String status = online ? "教务在线" : "教务未连接";
+            if (online) status += repository.weekKnown() ? " · " + repository.weekLabel() : " · 周次未同步";
+            String sync = repository.lastSyncSummary();
+            if (sync.isEmpty()) sync = "课表来源：" + repository.coursesSource();
+            DynamicIslandView island = new DynamicIslandView(activity, status,
+                    sync + "\n点按展开或收起", online);
+            LinearLayout.LayoutParams islandLp = new LinearLayout.LayoutParams(
+                    Ui.dp(activity, 218), Ui.dp(activity, 36));
+            islandLp.gravity = Gravity.CENTER_HORIZONTAL;
+            islandLp.setMargins(0, 0, 0, Ui.dp(activity, 12));
+            header.addView(island, islandLp);
+        }
+
         LinearLayout brand = Ui.linear(activity, false);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         TextView logo = Ui.bold(activity, "昭", 18, Ui.PRIMARY);
@@ -275,12 +295,14 @@ public class HomePage implements Page {
         names.addView(Ui.text(activity, "ZHAOTONG UNIVERSITY", 9, Ui.withAlpha(Ui.WHITE, 190)));
         brand.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Identity.Profile profile = Identity.of(activity);
-        TextView notice = Ui.pill(activity, profile.hasName() ? "通知" : "登录",
+        TextView notice = Ui.pill(activity, profile.hasName() ? "同步" : "登录",
                 Ui.withAlpha(Ui.WHITE, 36), Ui.WHITE);
         notice.setOnClickListener(v -> {
             if (profile.hasName()) showSyncInfo();
             else openCasLogin();
         });
+        notice.setMinHeight(Ui.dp(activity, 48));
+        Ui.selectable(notice);
         brand.addView(notice);
         header.addView(brand);
 
@@ -292,8 +314,10 @@ public class HomePage implements Page {
         header.addView(hello);
 
         String date = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(new Date());
-        String subText = date + " · " + (profile.hasName()
-                ? profile.subtitle() : "未登录 · 登录后自动获取姓名、班级与学号");
+        String unit = profile.major.isEmpty() ? profile.department : profile.major;
+        String subText = date + (profile.hasName()
+                ? (unit.isEmpty() ? "" : " · " + unit)
+                : " · 未登录 · 登录后自动获取姓名、班级与学号");
         TextView sub = Ui.text(activity, subText, 13, Ui.withAlpha(Ui.WHITE, 205));
         sub.setPadding(0, Ui.dp(activity, 4), 0, 0);
         header.addView(sub);
@@ -319,6 +343,9 @@ public class HomePage implements Page {
         time.addView(Ui.caption(activity, st.length() >= 5 ? st.substring(0, 5) : st));
         row.addView(time);
         row.setOnClickListener(v -> showCourse(course));
+        row.setContentDescription(course.name + "，" + course.sectionText()
+                + "，" + join(course.teacher, course.room));
+        Ui.selectable(row);
         return row;
     }
 
@@ -339,6 +366,7 @@ public class HomePage implements Page {
             item.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
             TextView icon = Ui.bold(activity, glyphs[i], 19, Ui.courseFg(colors[i]));
             icon.setGravity(Gravity.CENTER);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             icon.setBackground(Ui.round(activity, Ui.courseBg(colors[i]), 16));
             item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(activity, 48), Ui.dp(activity, 48)));
             TextView name = Ui.text(activity, names[i], 12, Ui.TEXT);
@@ -346,6 +374,7 @@ public class HomePage implements Page {
             name.setPadding(0, Ui.dp(activity, 6), 0, 0);
             item.addView(name);
             item.setOnClickListener(v -> actions[index].run());
+            item.setContentDescription(names[index]);
             Ui.selectable(item);
             row.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
@@ -424,6 +453,15 @@ public class HomePage implements Page {
 
     private void openContacts() {
         activity.startActivity(new android.content.Intent(activity, ContactsActivity.class));
+    }
+
+    private void openServices() {
+        activity.startActivity(new android.content.Intent(activity, CampusServicesActivity.class));
+    }
+
+    private void openJwxtNative(String code) {
+        activity.startActivity(new android.content.Intent(activity, JwxtNativeActivity.class)
+                .putExtra(JwxtNativeActivity.EXTRA_CODE, code));
     }
 
     private void showSyncInfo() {

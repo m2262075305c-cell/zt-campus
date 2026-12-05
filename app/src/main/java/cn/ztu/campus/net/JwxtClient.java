@@ -1322,6 +1322,26 @@ public final class JwxtClient {
         }
     }
 
+    /**
+     * 向已核实的教务业务端点提交表单并返回响应体。
+     *
+     * <p>只负责传输与登录态检查，字段解析留在 data 包的纯 Java 解析器中。
+     * 调用方必须先从页面业务脚本确认 URL 和参数，不得按路径缩写猜端点。</p>
+     */
+    public static String postPageData(String path, String form) {
+        if (TextUtils.isEmpty(path)) return null;
+        try {
+            String url = path.startsWith("http") ? path : JWXT + path;
+            Resp resp = post(url, form == null ? "" : form);
+            if (resp == null || resp.status != 200 || TextUtils.isEmpty(resp.body)) return null;
+            if (resp.body.contains("login_slogin")) return null;
+            return resp.body;
+        } catch (Exception exc) {
+            Log.w(TAG, "postPageData 异常: " + exc.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     private static Resp get(String url) throws Exception {
         return request(url, null);
     }

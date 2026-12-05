@@ -28,16 +28,15 @@ import android.graphics.drawable.Drawable;
  * 已回滚。本实现刻意不做背景采样，只做 quzhi 的 rim 描边手法，因此不会发雾。
  */
 public class GlassDrawable extends Drawable {
-    private static final int SURFACE = 0xB8FFFFFF;      // 72% 白面板面（浅色背景上更透，透出蓝白背景）
-    private static final int BORDER_HI = 0xA0FFFFFF;    // 顶部高光描边（加强）
-    private static final int BORDER_LO = 0x40416B9A;    // 底部蓝灰暗描边（加深，增强边界）
-    private static final int INNER_HIGHLIGHT = 0x70FFFFFF;
-    private static final int OUTER_SHADOW = 0x38466F9D;
-
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float radius;
     private final float strokeWidth;
+    private final int surface;
+    private final int borderHi;
+    private final int borderLo;
+    private final int innerHighlight;
+    private final int outerShadow;
 
     private final RectF rect = new RectF();
 
@@ -52,6 +51,12 @@ public class GlassDrawable extends Drawable {
         fillPaint.setStyle(Paint.Style.FILL);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(strokeWidth);
+        boolean dark = Ui.isDark();
+        surface = dark ? Ui.withAlpha(Ui.SURFACE, 220) : 0xB8FFFFFF;
+        borderHi = dark ? 0x70D8F3FF : 0xA0FFFFFF;
+        borderLo = dark ? 0x50000000 : 0x40416B9A;
+        innerHighlight = dark ? 0x50D8F3FF : 0x70FFFFFF;
+        outerShadow = dark ? 0x70000000 : 0x38466F9D;
     }
 
     @Override
@@ -67,14 +72,14 @@ public class GlassDrawable extends Drawable {
         final float h = rect.height();
 
         // 1) 半透明白面（60% 白，让页面底微微透上来，但不发雾）
-        fillPaint.setColor(SURFACE);
+        fillPaint.setColor(surface);
         canvas.drawRoundRect(rect, radius, radius, fillPaint);
 
         // 2) 内高光：顶部一条极淡白渐变（模拟玻璃反光）
         Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         float sheenH = h * 0.24f;
         sheen.setShader(new LinearGradient(rect.left, rect.top, rect.left, rect.top + sheenH,
-                INNER_HIGHLIGHT, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                innerHighlight, Color.TRANSPARENT, Shader.TileMode.CLAMP));
         canvas.save();
         Path clip = new Path();
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
@@ -83,7 +88,7 @@ public class GlassDrawable extends Drawable {
         canvas.restore();
 
         // 3) 5 段渐变描边（quzhi border 的核心：顶亮→中淡→底暗→再亮→暗）
-        int hi = BORDER_HI, lo = BORDER_LO;
+        int hi = borderHi, lo = borderLo;
         Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(strokeWidth);
@@ -102,7 +107,8 @@ public class GlassDrawable extends Drawable {
         float rimW = Math.max(1f, strokeWidth * 0.65f);
         rimLight.setStrokeWidth(rimW);
         rimLight.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.top,
-                new int[]{withAlpha(INNER_HIGHLIGHT, 0.12f), INNER_HIGHLIGHT, withAlpha(INNER_HIGHLIGHT, 0.6f), withAlpha(INNER_HIGHLIGHT, 0.04f)},
+                new int[]{withAlpha(innerHighlight, 0.12f), innerHighlight,
+                        withAlpha(innerHighlight, 0.6f), withAlpha(innerHighlight, 0.04f)},
                 new float[]{0f, 0.22f, 0.58f, 1f},
                 Shader.TileMode.CLAMP));
         float curve = Math.max(0, radius - inset);
@@ -119,7 +125,7 @@ public class GlassDrawable extends Drawable {
         rimDark.setStyle(Paint.Style.STROKE);
         rimDark.setStrokeCap(Paint.Cap.ROUND);
         rimDark.setStrokeWidth(rimW);
-        rimDark.setColor(withAlpha(OUTER_SHADOW, (int)(0.35f * 255)));
+        rimDark.setColor(withAlpha(outerShadow, 0.35f));
         Path lowerRim = new Path();
         float by = rect.bottom - inset - rimW / 2f;
         lowerRim.moveTo(inset, by - curve);

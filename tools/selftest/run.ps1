@@ -31,6 +31,11 @@ $sources = @(
     (Join-Path $src "QrCodeParser.java"),
     (Join-Path $src "HotWaterPolicy.java"),
     (Join-Path $src "JwxtAcademicParser.java"),
+    (Join-Path $src "JwxtGridParser.java"),
+    (Join-Path $src "JwxtFeatureParser.java"),
+    (Join-Path $src "JwxtStateParser.java"),
+    (Join-Path $src "JwxtFormParser.java"),
+    (Join-Path $src "JwxtWarningParser.java"),
     (Join-Path (Split-Path -Parent $src) "net\UrlEncode.java"),
     (Join-Path $src "SecretMask.java"),
     (Join-Path (Split-Path -Parent $src) "security\SecureStrings.java"),
@@ -48,6 +53,7 @@ $sources = @(
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\QrCodeParserTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\HotWaterPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\JwxtAcademicParserTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\JwxtNativeParsersTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\UrlEncodeTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\TimesTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\SecretMaskTest.java"),
@@ -61,5 +67,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest
 exit $LASTEXITCODE

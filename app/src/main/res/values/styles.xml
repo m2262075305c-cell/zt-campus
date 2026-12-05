@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 颜色全部走 @color/campus_*，只有一套浅色值（不再提供 values-night 深色覆盖）。
-         卡片是白底 + 16dp 圆角 + 2dp 高度，不描边；页面底是纯浅灰蓝。 -->
+    <!-- 浅色/玻璃共用系统 Light 弹窗；用户可选深色时使用下面的 Dark 主题。
+         页面语义色由 Ui 根据本地主题偏好统一下发。 -->
     <style name="Theme.ZTCampus" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/campus_bg</item>
         <item name="android:colorAccent">@color/campus_primary</item>
@@ -14,6 +14,16 @@
 
     <style name="Theme.ZTCampus.Dialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">@color/campus_primary</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <!-- 仅深色主题使用；控件颜色仍由 Ui.applyPalette 在运行时统一下发。 -->
+    <style name="Theme.ZTCampus.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/campus_dark_bg</item>
+        <item name="android:colorAccent">@color/campus_dark_primary</item>
+        <item name="android:statusBarColor">@color/campus_dark_status</item>
+        <item name="android:navigationBarColor">@color/campus_dark_surface</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

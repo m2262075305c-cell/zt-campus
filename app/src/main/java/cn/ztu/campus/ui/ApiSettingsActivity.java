@@ -58,7 +58,7 @@ public class ApiSettingsActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "高级设置与诊断"));
+        body.addView(Ui.topBar(this, "高级设置与诊断", this::finish));
         TextView hint = Ui.caption(this, "仅供排错使用。普通登录请返回「我的」，点击「登录并同步」。\n配置保存在本机；密码只用于本次登录，不会保存。");
         hint.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
         body.addView(hint);
@@ -132,6 +132,8 @@ public class ApiSettingsActivity extends Activity {
         caption.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         parent.addView(caption);
         EditText input = Ui.input(this, label);
+        input.setId(View.generateViewId());
+        caption.setLabelFor(input.getId());
         input.setText(value == null ? "" : value);
         parent.addView(input);
         return input;

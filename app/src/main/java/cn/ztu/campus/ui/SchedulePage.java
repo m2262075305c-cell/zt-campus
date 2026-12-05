@@ -148,10 +148,12 @@ public class SchedulePage implements Page {
         final String label = repository.semesterLabel(current) + "  ⌄";
         TextView pill = Ui.pill(activity, label, Ui.withAlpha(Ui.PRIMARY, 18), Ui.PRIMARY);
         pill.setTextSize(13);
+        pill.setContentDescription("选择学期，当前" + repository.semesterLabel(current));
         final List<String> all = keys;
         pill.setOnClickListener(v -> openSemesterPicker(all, selected));
+        Ui.selectable(pill);
         bar.addView(pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                Ui.dp(activity, 34)));
+                Ui.dp(activity, 48)));
         return bar;
     }
 
@@ -190,6 +192,7 @@ public class SchedulePage implements Page {
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 8));
         TextView previous = Ui.outlineButton(activity, "‹");
+        previous.setContentDescription("上一周");
         previous.setOnClickListener(v -> changeWeek(week - 1));
         bar.addView(previous);
         boolean viewingCurrentSemester = isCurrentSemester();
@@ -198,11 +201,15 @@ public class SchedulePage implements Page {
                         + (viewingCurrentSemester && weekKnown && week == currentWeek() ? "（本周）" : "") + "  ⌄",
                 Ui.withAlpha(Ui.PRIMARY, 22), Ui.PRIMARY);
         current.setTextSize(14);
+        current.setContentDescription("选择教学周，当前第 " + week + " 周"
+                + (viewingCurrentSemester && weekKnown && week == currentWeek() ? "，本周" : ""));
         current.setOnClickListener(v -> chooseWeek());
-        LinearLayout.LayoutParams currentLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1);
+        Ui.selectable(current);
+        LinearLayout.LayoutParams currentLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1);
         currentLp.setMargins(Ui.dp(activity, 10), 0, Ui.dp(activity, 10), 0);
         bar.addView(current, currentLp);
         TextView next = Ui.outlineButton(activity, "›");
+        next.setContentDescription("下一周");
         next.setOnClickListener(v -> changeWeek(week + 1));
         bar.addView(next);
         // 校历缺失时「本周」无从判断：按钮变成「选周」，由用户指定真实教学周。
@@ -212,6 +219,8 @@ public class SchedulePage implements Page {
             else chooseWeek();
         });
         today.setPadding(Ui.dp(activity, 10), 0, 0, 0);
+        today.setGravity(Gravity.CENTER);
+        Ui.selectable(today);
         bar.addView(today);
         // 校历：教务不下发学期开始日期时，允许用户自己填一个真实日期，
         // 之后「本周」和 .ics 导出都按这个日期推算，不再靠猜。
@@ -219,6 +228,8 @@ public class SchedulePage implements Page {
         calendar.setPadding(Ui.dp(activity, 10), 0, 0, 0);
         calendar.setOnClickListener(v -> chooseTermStart());
         calendar.setContentDescription("设置开学日期");
+        calendar.setGravity(Gravity.CENTER);
+        Ui.selectable(calendar);
         bar.addView(calendar);
         if (!weekKnown || !repository.hasTermRange()) {
             LinearLayout wrap = Ui.linear(activity, true);

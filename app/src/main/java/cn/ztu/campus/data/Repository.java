@@ -157,7 +157,7 @@ public class Repository {
                 + "（学期 " + label + "）";
     }
 
-    /** 成绩页的年级下拉：平台返回 [{njmc:大一, nj:2026}, …]，这里给 [年级名, 入学年]。 */
+    /** 全校课表年级字典 [{njmc:大一, nj:2026}, …]；不能当作个人历史成绩年级。 */
     public List<String[]> gradeYears() {
         List<String[]> out = new ArrayList<>();
         String raw = cache.getString("grade_years", "");

@@ -61,7 +61,7 @@ public class CourseTeachersActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "任课教师"));
+        body.addView(Ui.topBar(this, "任课教师", this::finish));
         TextView hint = Ui.caption(this, "本学期在上的课的老师。学校接口不提供全校教师通讯录。");
         hint.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
         body.addView(hint);

@@ -61,7 +61,7 @@ public class HotWaterActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "热水"));
+        body.addView(Ui.topBar(this, "热水", this::finish));
         TextView subtitle = Ui.caption(this, "登录趣智校园账号，查询余额并控制热水设备。");
         subtitle.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 16));
         body.addView(subtitle);

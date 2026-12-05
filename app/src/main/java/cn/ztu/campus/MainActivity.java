@@ -2,7 +2,6 @@ package cn.ztu.campus;
 
 import android.app.Activity;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -83,7 +82,11 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         navigation = buildNavigation();
-        root.addView(navigation, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 68)));
+        LinearLayout.LayoutParams navigationLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 68));
+        if (Ui.glassEnabled) navigationLp.setMargins(Ui.dp(this, 12), 0,
+                Ui.dp(this, 12), Ui.dp(this, 8));
+        root.addView(navigation, navigationLp);
         setContentView(root);
         applyWindowInsets(root);
         switchTab(getIntent().getIntExtra("open_tab", 0));
@@ -248,11 +251,28 @@ public class MainActivity extends Activity {
         gateLoginIfNeeded();
     }
 
-    /** 状态栏/导航栏跟随配色：整体固定浅色，深色图标。 */
+    /** 主题选择后立即重建当前页、底栏和系统栏，不必重启 App。 */
+    public void applyTheme() {
+        Ui.init(this);
+        applySystemBars();
+        if (root != null) root.setBackground(Ui.pageBackground());
+        if (navigation != null) {
+            navigation.setBackground(Ui.navigationBackground(this));
+            navigation.setElevation(Ui.dp(this, Ui.glassEnabled ? 0 : 12));
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) navigation.getLayoutParams();
+            int horizontal = Ui.glassEnabled ? Ui.dp(this, 12) : 0;
+            lp.setMargins(horizontal, 0, horizontal, Ui.glassEnabled ? Ui.dp(this, 8) : 0);
+            navigation.setLayoutParams(lp);
+        }
+        if (pages != null) switchTab(current);
+    }
+
+    /** 状态栏/导航栏跟随主题；深色底栏使用浅色系统图标。 */
     private void applySystemBars() {
         getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().setNavigationBarColor(Ui.SURFACE);
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        if (!Ui.isDark()) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(flags);
     }
 
@@ -381,9 +401,9 @@ public class MainActivity extends Activity {
 
     private LinearLayout buildNavigation() {
         LinearLayout bar = Ui.linear(this, false);
-        // 底栏实心白条 + 12dp 高度阴影，与页面浅灰蓝靠明度差分开（1.8.x 形态）。
-        bar.setBackgroundColor(Ui.SURFACE);
-        bar.setElevation(Ui.dp(this, 12));
+        bar.setBackground(Ui.navigationBackground(this));
+        bar.setElevation(Ui.dp(this, Ui.glassEnabled ? 0 : 12));
+        bar.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
         bar.setGravity(Gravity.CENTER);
         navItems = new LinearLayout[labelRes.length];
         for (int i = 0; i < labelRes.length; i++) {
@@ -393,7 +413,7 @@ public class MainActivity extends Activity {
             item.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 5));
             ImageView icon = new ImageView(this);
             icon.setImageResource(icons[i]);
-            icon.setContentDescription(getString(descRes[i]));
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 23), Ui.dp(this, 23)));
             TextView label = Ui.text(this, getString(labelRes[i]), 11, Ui.MUTED);
             label.setGravity(Gravity.CENTER);
@@ -422,13 +442,14 @@ public class MainActivity extends Activity {
             ImageView icon = (ImageView) item.getChildAt(0);
             TextView label = (TextView) item.getChildAt(1);
             int color = i == index ? Ui.PRIMARY : Ui.MUTED;
+            item.setSelected(i == index);
+            item.setContentDescription(getString(descRes[i]) + (i == index ? "，已选中" : ""));
             icon.setImageTintList(Ui.tint(color));
             label.setTextColor(color);
             label.setTypeface(null, i == index ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            // 选中态用品牌色的极浅底，未选中保持白底（与 1.8.x 一致）。
-            item.setBackgroundColor(i == index
-                    ? Ui.withAlpha(Ui.PRIMARY, 14)
-                    : Ui.SURFACE);
+            item.setBackground(i == index
+                    ? Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 42 : 22), 16)
+                    : null);
         }
     }
 

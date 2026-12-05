@@ -27,7 +27,8 @@ public class ContactsActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private final Repository repository = new Repository(this);
+    /** 不能在字段初始化时 new：此时 Activity 尚未 attach，applicationContext 仍为 null。 */
+    private Repository repository;
     private LinearLayout list;
     private TextView meta;
     private TextView source;
@@ -35,6 +36,7 @@ public class ContactsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        repository = new Repository(getApplicationContext());
         Ui.init(this);
 
         LinearLayout root = Ui.linear(this, true);
@@ -47,7 +49,7 @@ public class ContactsActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "班级通讯录"));
+        body.addView(Ui.topBar(this, "班级通讯录", this::finish));
         meta = Ui.caption(this, "尚未同步");
         meta.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
         body.addView(meta);

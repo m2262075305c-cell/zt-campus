@@ -61,7 +61,7 @@ public class CasLoginActivity extends Activity {
         LinearLayout head = Ui.linear(this, true);
         int pad = Ui.pagePadding(this);
         head.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 10));
-        head.addView(Ui.title(this, "统一身份认证登录教务"));
+        head.addView(Ui.topBar(this, "统一身份认证登录教务", this::onBackPressed));
         head.addView(Ui.caption(this,
                 "在下面用你的学号与统一身份认证密码登录；登录成功后会自动回到本页拉取成绩。"
                         + "密码只输入在学校页面上，本 App 不读取、不保存。"));

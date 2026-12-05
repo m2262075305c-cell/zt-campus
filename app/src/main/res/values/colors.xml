@@ -8,4 +8,8 @@
     <color name="campus_muted">#6B7B83</color>
     <color name="campus_border">#E3E9ED</color>
     <color name="ic_launcher_background">#156B78</color>
+    <color name="campus_dark_bg">#0A141C</color>
+    <color name="campus_dark_primary">#2D9D97</color>
+    <color name="campus_dark_status">#071922</color>
+    <color name="campus_dark_surface">#152731</color>
 </resources>

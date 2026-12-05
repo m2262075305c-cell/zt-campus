@@ -25,10 +25,8 @@ import cn.ztu.campus.net.JwxtClient;
  * <p>数据来源：教务「学生学业情况查询」页 <b>服务端渲染的 HTML 摘要</b>，
  * 由 {@link JwxtAcademicParser} 解析。这是唯一能从静态 HTML 稳定取到的部分。</p>
  *
- * <p><b>为什么不全部原生</b>：实测这 9 个教务页面的明细数据（分类学分树、评教列表、
- * 空教室结果等）都是页面 JS 通过 AJAX 动态拉取的，端点藏在压缩过的外部 JS 里，
- * 逐个反查成本高、且学校改版就失效。所以原生界面只做摘要；
- * 需要看明细时走「教务网页」入口（JwxtPageActivity），那边是真正的页面。</p>
+ * <p>其余教务功能由 {@link JwxtNativeActivity} 提供原生查询与结果界面。
+ * 本页额外的课程类别明细仍保留学校网页入口，避免臆造学校未稳定下发的数据。</p>
  */
 public class JwxtAcademicActivity extends Activity {
     /** 学业情况页的完整路径（带菜单码，缺了会 500）。 */
@@ -56,7 +54,7 @@ public class JwxtAcademicActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.title(this, "学业概况"));
+        body.addView(Ui.topBar(this, "学业概况", this::finish));
         TextView sub = Ui.caption(this, "来自教务「学生学业情况查询」，统计口径以学校为准。");
         sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
         body.addView(sub);

@@ -33,10 +33,11 @@ public class GradesPage implements Page {
     private final Repository repository;
     private FrameLayout root;
     private RefreshLayout refresh;
+    private ScrollView contentScroll;
     private String semester = "";
-    /** 年级筛选（api/schedule/getGradeList 的 nj）：空串 = 全部年级。值形如 "2026"。 */
+    /** 个人修读年级筛选：空串 = 全部；非空值为学年起始年，例如大二=2026。 */
     private String gradeFilter = "";
-    /** 选中过滤时的「身份 + 学期」上下文；上下文变化即清空过滤（B-5）。 */
+    /** 选中过滤时的「身份 + 入学年级」上下文；身份变化即清空过滤（B-5）。 */
     private String filterContext = "";
 
     /** 自动同步状态：避免每次重建页面都重复打教务。 */
@@ -58,6 +59,7 @@ public class GradesPage implements Page {
 
     @Override
     public void onShow() {
+        final int scrollY = contentScroll == null ? 0 : contentScroll.getScrollY();
         root.removeAllViews();
         refresh = new RefreshLayout(activity);
         refresh.setContent(build());
@@ -66,6 +68,7 @@ public class GradesPage implements Page {
         }));
         root.addView(refresh, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, scrollY));
         maybeAutoSync();
     }
 
@@ -115,29 +118,31 @@ public class GradesPage implements Page {
     }
 
     private View build() {
-        // B-5：身份或教学学期变了就把年级过滤清掉，避免界面停在过滤态而用户看不出来。
+        // B-5：身份或入学年级变了就清掉过滤；年级与学期是两个独立筛选维度。
         String currentContext = currentFilterContext();
         if (cn.ztu.campus.data.GradeFilterPolicy.shouldReset(filterContext, currentContext, gradeFilter)) {
             gradeFilter = "";
             filterContext = "";
         }
 
+        List<String> keys = repository.semesters();
+        String enrollmentYear = cn.ztu.campus.data.Identity.of(activity).gradeYear;
+        List<String[]> gradeYears = cn.ztu.campus.data.GradeFilterPolicy
+                .personalGradeYears(keys, enrollmentYear);
         LinearLayout main = Ui.linear(activity, true);
         LinearLayout toolbar = Ui.linear(activity, false);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 14), Ui.dp(activity, 18), Ui.dp(activity, 8));
         LinearLayout titles = Ui.linear(activity, true);
         titles.addView(Ui.title(activity, "成绩分析"));
-        String filterCaption = gradeFilterCaption();
+        String filterCaption = gradeFilterCaption(gradeYears);
         titles.addView(Ui.caption(activity, filterCaption.isEmpty() ? "按课程学分加权计算" : filterCaption));
         toolbar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        List<String> keys = repository.semesters();
-        List<String[]> gradeYears = repository.gradeYears();
         if (!TextUtils.isEmpty(gradeFilter)) {
             List<String> filtered = new java.util.ArrayList<>();
             for (String key : keys) {
-                // 学期 key 形如 2026-2027-1，学年就是前三段；nj=2026 对应 2026-2027
+                // 学期 key 形如 2026-2027-1；个人大二（2025 级）对应 2026-2027。
                 if (key.startsWith(gradeFilter + "-")) filtered.add(key);
             }
             if (filtered.isEmpty()) {
@@ -150,6 +155,7 @@ public class GradesPage implements Page {
         if (keys.isEmpty()) {
             main.addView(toolbar);
             ScrollView scroll = new ScrollView(activity);
+            contentScroll = scroll;
             LinearLayout list = Ui.linear(activity, true);
             list.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 20));
             list.addView(emptyState());
@@ -184,7 +190,7 @@ public class GradesPage implements Page {
         LinearLayout spinnerRow = Ui.linear(activity, false);
         spinnerRow.setGravity(Gravity.CENTER_VERTICAL);
         spinnerRow.setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), Ui.dp(activity, 6));
-        // 年级下拉来自学校（api/schedule/getGradeList），只有平台给了年级才显示。
+        // 年级按本人真实入学年级和已有成绩学期计算，不使用全校公共课表年级字典。
         if (!gradeYears.isEmpty()) {
             String[] yearLabels = new String[gradeYears.size() + 1];
             yearLabels[0] = "全部";
@@ -201,7 +207,7 @@ public class GradesPage implements Page {
                     String next = position == 0 ? "" : yearList.get(position - 1)[1];
                     if (!next.equals(gradeFilter)) {
                         gradeFilter = next;
-                        // 记录选中时的上下文；之后身份/学期一变就自动清空（B-5）。
+                        // 年级与学期独立；之后身份或入学年级变化才自动清空。
                         filterContext = currentFilterContext();
                         onShow();
                     }
@@ -256,6 +262,7 @@ public class GradesPage implements Page {
         anyRealCreditPoint = anyRealCreditPoint && !anyComputedCreditPoint;
 
         ScrollView scroll = new ScrollView(activity);
+        contentScroll = scroll;
         LinearLayout list = Ui.linear(activity, true);
         list.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 20));
         scroll.addView(list);
@@ -558,19 +565,19 @@ public class GradesPage implements Page {
         return Ui.RED;
     }
 
-    /** 当前过滤绑定的上下文：学号 + 身份来源 + 教务会话 + 正在看的学期。 */
+    /** 当前过滤绑定身份与真实入学年级；切换学期不会清掉年级。 */
     private String currentFilterContext() {
         cn.ztu.campus.data.Identity.Profile profile = cn.ztu.campus.data.Identity.of(activity);
         return cn.ztu.campus.data.GradeFilterPolicy.context(
                 profile.studentId, profile.source,
-                cn.ztu.campus.net.JwxtClient.hasSession(), semester);
+                cn.ztu.campus.net.JwxtClient.hasSession(), profile.gradeYear);
     }
 
     /** 标题下方的当前过滤说明；没有过滤时返回空串。 */
-    private String gradeFilterCaption() {
+    private String gradeFilterCaption(List<String[]> gradeYears) {
         if (gradeFilter.isEmpty()) return "";
         String name = "";
-        for (String[] year : repository.gradeYears()) {
+        for (String[] year : gradeYears) {
             if (year.length >= 2 && year[1].equals(gradeFilter)) {
                 name = year[0];
                 break;

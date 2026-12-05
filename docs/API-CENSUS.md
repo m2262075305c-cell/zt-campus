@@ -29,7 +29,7 @@
 | /api/schedule/termInfo | dqxq=1 ksrq=2026-08-31 jsrq=2027-01-17 | 已用 |
 | /api/schedule/termParams | 学期数组，含 scheduleEnableAddClass=1、scheduleMaxClassNum=19 | 自定义课程上限可用学校配置（现在没有上限约束） |
 | /api/schedule/courseSections | 12 节（djj/sksj/xksj） | 已用 |
-| /api/schedule/getGradeList | [{njmc:大一,nj:2026},{大二,2025},{大三,2024},{大四,2023}] | 成绩页的学年下拉，不用再猜 xn 字符串 |
+| /api/schedule/getGradeList | [{njmc:大一,nj:2026},{大二,2025},{大三,2024},{大四,2023}] | 全校当前课表年级字典；不能用于个人历史成绩年级 |
 | /api/schedule/getCkColleges | 学院列表（xydm/xymc/tjcs，如 29 化学化工学院） | 重修/补考页的学院选择 |
 | /api/newstab/getNewsTab | tabId=4 appId=rssNews tabName=rss新闻 … | 首页快讯按学校配置的 Tab 分组（现在是单一列表） |
 | /open/getTouristTabs、/open/getTouristNewsTabs | 与登录后同一套导航结构 | 未登录时的首页导航 |
@@ -127,7 +127,7 @@
 
 | 优先级 | 做什么 | 依赖 |
 |---|---|---|
-| P1 | 成绩页学年下拉改用 api/schedule/getGradeList（学校给的年级/学年），去掉手填 xn | 已可用 |
+| P1 | 成绩页个人年级按教务 NJDM_ID 与实际成绩学期换算，不使用 getGradeList | 已修复 |
 | P1 | 首页快讯按 newstab/getNewsTab 的 tab 分组 | 已可用 |
 | P1 | 自定义课程上限用 termParams.scheduleMaxClassNum（=19），新增课程时提示 | 已可用 |
 | P2 | 未登录首页导航用 /open/getTouristTabs | 已可用 |

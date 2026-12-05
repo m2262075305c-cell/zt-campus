@@ -45,6 +45,33 @@ public class DebugTrigger extends BroadcastReceiver {
                     return;
                 }
 
+                // 仅 debug：读取已经从真实页面脚本确认的教务端点，供原生解析器取样。
+                // 不接收账号密码，不打印 Cookie；POST 表单由本机 adb 参数显式给出。
+                if ("jwxtrequest".equals(mode)) {
+                    String path = extras.getString("path", "");
+                    if (!path.startsWith("/jwglxt/") || path.startsWith("//")) {
+                        out.append("ONLY_JWGLXT_RELATIVE_PATH_ALLOWED\n");
+                        return;
+                    }
+                    String form = extras.containsKey("form") ? extras.getString("form", "") : null;
+                    String body = form == null
+                            ? cn.ztu.campus.net.JwxtClient.fetchPageHtml(path)
+                            : cn.ztu.campus.net.JwxtClient.postPageData(path, form);
+                    if (body == null) {
+                        out.append("REQUEST_FAILED\n");
+                    } else {
+                        // 响应含学生个人数据，不能走 finally 里的 logcat 全量输出。
+                        File dir = app.getExternalFilesDir(null);
+                        File response = new File(dir, "jwxt_response.txt");
+                        try (FileOutputStream fos = new FileOutputStream(response, false)) {
+                            fos.write(body.getBytes(StandardCharsets.UTF_8));
+                        }
+                        out.append("jwxtrequest bytes=").append(body.length())
+                                .append(" file=").append(response.getAbsolutePath()).append('\n');
+                    }
+                    return;
+                }
+
                 if ("reminderarm".equals(mode)) {
                     out.append(reminderArm(app));
                     return;

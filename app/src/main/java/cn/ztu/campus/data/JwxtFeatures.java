@@ -24,6 +24,9 @@ import java.util.List;
  * <p><b>已剔除</b>：N100801「查询个人信息」（xsgrxxwh_cxXsGrxx.html）实测报错
  * 「请求的方法 cxXsGrxx 在对象 XsxxwhAction 中未定义」；N100808 同路径另一入口
  * 是「个人信息维护」申请表单，不是查询。两者都不能当查询页用。</p>
+ *
+ * <p>N105515「学生学业情况查询」由 JwxtAcademicActivity 独立承接，不放进本清单，
+ * 避免服务中心出现重复且没有独立查询逻辑的入口。</p>
  */
 public final class JwxtFeatures {
     /** 一个教务功能页。 */
@@ -63,9 +66,6 @@ public final class JwxtFeatures {
         list.add(new Feature("N1532", "个人培养方案",
                 B + "/xspyfagl/xspyfaxxwh_cxXsPyfaxxwhIndex.html?gnmkdm=N1532&layout=default",
                 "查看专业培养方案与学分要求"));
-        list.add(new Feature("N105515", "学生学业情况查询",
-                B + "/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default",
-                "已修学分与成绩统计"));
         list.add(new Feature("N105505", "学籍预警查询",
                 B + "/xjyj/xjyj_cxXjyjIndex.html?gnmkdm=N105505&layout=default",
                 "学籍与学业预警信息"));

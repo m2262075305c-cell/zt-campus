@@ -21,10 +21,8 @@ import android.widget.Toast;
 /**
  * 教务功能页容器（WebView）。
  *
- * <p>为什么用 WebView 而不是原生界面：这些页面（选课、空教室、培养方案、评教、学籍）
- * 是正方系统的完整 HTML 页，每个都有独立的结构与查询表单。逐个写解析器成本极高
- * （成绩那种 jqGrid 解析就花了整轮），而且学校改版就失效。用 WebView 直接加载，
- * 数据永远跟学校一致，也不用维护解析逻辑。</p>
+ * <p>仅用于尚未提供稳定原生明细的学校页面（例如学业类别明细）。主要学生功能
+ * 已由 {@link JwxtNativeActivity} 原生呈现。</p>
  *
  * <p><b>关键：必须带 {@code ?gnmkdm=<菜单码>&layout=default}</b>。
  * 实测缺这个参数时正方返回 HTTP 500「系统维护页面」——
@@ -63,16 +61,9 @@ public class JwxtPageActivity extends Activity {
         LinearLayout root = Ui.linear(this, true);
         root.setBackground(Ui.pageBackground());
 
-        // 顶部条：标题 + 返回
-        LinearLayout bar = Ui.linear(this, false);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
+        // 顶部条：标题 + 返回 + 刷新；返回键与系统返回一致，先退网页历史。
+        LinearLayout bar = Ui.topBar(this, title, this::onBackPressed);
         bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 8));
-        TextView back = Ui.text(this, "‹", 26, Ui.TEXT);
-        back.setPadding(0, 0, Ui.dp(this, 12), 0);
-        back.setOnClickListener(v -> finish());
-        bar.addView(back);
-        bar.addView(Ui.bold(this, title, 17, Ui.TEXT),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView reload = Ui.outlineButton(this, "刷新");
         reload.setOnClickListener(v -> web.reload());
         bar.addView(reload);

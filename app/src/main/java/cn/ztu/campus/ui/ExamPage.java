@@ -40,6 +40,7 @@ public class ExamPage implements Page {
     private final LocalStore store;
     private FrameLayout root;
     private RefreshLayout refresh;
+    private ScrollView contentScroll;
     private Models.Exam pendingExam;
 
     public ExamPage(MainActivity activity, Repository repository) {
@@ -56,6 +57,7 @@ public class ExamPage implements Page {
 
     @Override
     public void onShow() {
+        final int scrollY = contentScroll == null ? 0 : contentScroll.getScrollY();
         root.removeAllViews();
         refresh = new RefreshLayout(activity);
         refresh.setContent(build());
@@ -64,6 +66,7 @@ public class ExamPage implements Page {
         }));
         root.addView(refresh, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, scrollY));
     }
 
     private View build() {
@@ -82,6 +85,7 @@ public class ExamPage implements Page {
         main.addView(toolbar);
 
         ScrollView scroll = new ScrollView(activity);
+        contentScroll = scroll;
         LinearLayout list = Ui.linear(activity, true);
         list.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 20));
         scroll.addView(list);

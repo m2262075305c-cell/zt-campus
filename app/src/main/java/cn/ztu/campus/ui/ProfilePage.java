@@ -7,7 +7,6 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,6 +31,7 @@ public class ProfilePage implements Page {
     private final Repository repository;
     private final LocalStore store;
     private FrameLayout root;
+    private ScrollView contentScroll;
 
     public ProfilePage(MainActivity activity, Repository repository) {
         this.activity = activity;
@@ -47,13 +47,16 @@ public class ProfilePage implements Page {
 
     @Override
     public void onShow() {
+        final int scrollY = contentScroll == null ? 0 : contentScroll.getScrollY();
         root.removeAllViews();
         root.addView(build(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, scrollY));
     }
 
     private View build() {
         ScrollView scroll = new ScrollView(activity);
+        contentScroll = scroll;
         LinearLayout main = Ui.linear(activity, true);
         main.setPadding(Ui.dp(activity, 16), Ui.dp(activity, 16), Ui.dp(activity, 16), Ui.dp(activity, 22));
         scroll.addView(main);
@@ -61,52 +64,50 @@ public class ProfilePage implements Page {
 
         main.addView(Ui.section(activity, "偏好设置"));
         LinearLayout preferences = Ui.card(activity);
-        preferences.addView(glassSwitchRow("液态玻璃界面", "半透明玻璃卡片与蓝白渐变背景（关闭后回纯白卡片）"));
+        preferences.addView(actionRow("界面主题", Ui.themeName(Ui.theme())
+                + " · 点击预览并切换", this::showThemePicker));
+        preferences.addView(Ui.divider(activity));
+        preferences.addView(islandSwitchRow());
         preferences.addView(Ui.divider(activity));
         preferences.addView(switchRow("显示周末课程", "在课表中展示周六、周日", "show_weekend", true));
         preferences.addView(Ui.divider(activity));
         preferences.addView(actionRow("系统通知设置", "管理考试提醒与通知权限", this::openNotificationSettings));
-        preferences.addView(Ui.divider(activity));
-        preferences.addView(actionRow("数据源与同步状态", dataSourceSubtitle(), this::showDataSource));
         main.addView(preferences);
 
         main.addView(Ui.section(activity, "校园服务"));
+        LinearLayout campusServices = Ui.card(activity);
+        addAction(campusServices, actionRow("全部校园服务", "按分类浏览，或搜索空教室、选课、热水等服务",
+                this::openServices));
+        addAction(campusServices, actionRow("热水", "查余额、开关热水设备（趣智校园）", this::openHotWater));
+        addAction(campusServices, actionRow("班级通讯录", "同步本班同学名单、院系与联系方式", this::openContacts));
+        addAction(campusServices, actionRow("任课教师", "本学期任课教师与联系方式", this::openTeachers));
+        addAction(campusServices, actionRow("学业概况", "GPA、修读门数与学分统计", this::openAcademic));
+        main.addView(campusServices);
+
+        main.addView(Ui.section(activity, "账号与数据"));
+        LinearLayout account = Ui.card(activity);
+        addAction(account, actionRow("统一身份认证登录教务",
+                "同步真实课表、成绩与考试；密码只在校方页面输入", this::openCasLogin));
+        addAction(account, actionRow("数据源与同步状态", dataSourceSubtitle(), this::showDataSource));
+        addAction(account, actionRow("清空自定义课程", "只清空自己添加的课程", this::confirmClearCourses));
+        addAction(account, actionRow("清空缓存",
+                "清除已同步内容，保留登录和自定义课程", this::confirmClearCache));
+        addAction(account, actionRow("重置所有数据", "清空全部本地数据并退出登录，不可撤销",
+                this::confirmResetAll, true));
+        main.addView(account);
+
+        main.addView(Ui.section(activity, "支持与关于"));
         LinearLayout support = Ui.card(activity);
-        support.addView(actionRow("热水", "查余额、开关热水设备（趣智校园）", this::openHotWater));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("班级通讯录", "同步本班同学名单、院系与联系方式", this::openContacts));
-        support.addView(actionRow("任课教师", "本学期在上的课的老师，可查手机号并拨号", this::openTeachers));
-        support.addView(Ui.divider(activity));
-        support.addView(Ui.divider(activity));
-        // 学业概况：原生界面（解析服务端渲染的摘要）
-        support.addView(actionRow("学业概况", "GPA、修读门数（原生界面）", this::openAcademic));
-        support.addView(Ui.divider(activity));
-        // 教务学生功能（WebView 内嵌，带 gnmkdm 菜单码，实测 200）
-        for (cn.ztu.campus.data.JwxtFeatures.Feature f : cn.ztu.campus.data.JwxtFeatures.all()) {
-            support.addView(actionRow(f.title, f.summary, () -> openJwxtPage(f.title, f.path)));
-            support.addView(Ui.divider(activity));
-        }
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("统一身份认证登录教务", "登录后自动同步真实课表与成绩（密码只在校方页面输入）", this::openCasLogin));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("清空自定义课程", "只清空自己添加的课程", this::confirmClearCourses));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("清空缓存", "删除已同步的课表、成绩、通讯录缓存，保留登录与自定义课程",
-                this::confirmClearCache));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("重置所有数据", "清空全部本地数据并退出登录，恢复到刚安装状态",
-                this::confirmResetAll));
         // 「高级设置与诊断」只给开发者：仅 debug 变体显示，正式包不出现该入口。
         if (BuildConfig.DEBUG) {
-            support.addView(Ui.divider(activity));
-            support.addView(actionRow("高级设置与诊断", "仅在连接异常或需要排查时使用", this::openApiSettings));
+            addAction(support, actionRow("高级设置与诊断", "仅在连接异常或需要排查时使用",
+                    this::openApiSettings));
         }
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("隐私与数据说明", "查看本地存储内容和权限用途", this::showPrivacy));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("检查更新", "当前版本 " + BuildConfig.VERSION_NAME, this::checkUpdateManually));
-        support.addView(Ui.divider(activity));
-        support.addView(actionRow("关于昭院通", "版本 " + BuildConfig.VERSION_NAME + " · 独立开发", this::showAbout));
+        addAction(support, actionRow("隐私与数据说明", "查看本地存储内容和权限用途", this::showPrivacy));
+        addAction(support, actionRow("检查更新", "当前版本 " + BuildConfig.VERSION_NAME,
+                this::checkUpdateManually));
+        addAction(support, actionRow("关于昭院通", "版本 " + BuildConfig.VERSION_NAME + " · 独立开发",
+                this::showAbout));
         main.addView(support);
 
         TextView footer = Ui.caption(activity, "昭院通 · 你的校园学习助手\n非昭通学院官方应用 · 数据来自登录后的学校接口");
@@ -151,6 +152,8 @@ public class ProfilePage implements Page {
             if (profile.hasName()) showIdentity();
             else openLogin();
         });
+        edit.setMinHeight(Ui.dp(activity, 48));
+        Ui.selectable(edit);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         editLp.setMargins(0, Ui.dp(activity, 16), 0, 0);
@@ -193,24 +196,81 @@ public class ProfilePage implements Page {
                 }).show();
     }
 
-    /** 玻璃开关专用行：读写走 Ui 的全局偏好（不按账号分区），切换后重建界面。 */
-    private View glassSwitchRow(String title, String subtitle) {
+    /** 首页灵动状态条只显示真实连接与同步信息，可由用户完全关闭。 */
+    private View islandSwitchRow() {
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
         LinearLayout text = Ui.linear(activity, true);
-        text.addView(Ui.bold(activity, title, 14, Ui.TEXT));
-        text.addView(Ui.caption(activity, subtitle));
+        text.addView(Ui.bold(activity, "首页灵动状态条", 14, Ui.TEXT));
+        text.addView(Ui.caption(activity, "点按查看教务连接与同步状态"));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch toggle = new Switch(activity);
-        toggle.setChecked(Ui.glassEnabled);
+        toggle.setContentDescription("首页灵动状态条");
+        toggle.setChecked(Ui.dynamicIslandEnabled);
         toggle.setOnCheckedChangeListener((button, checked) -> {
-            Ui.setGlassEnabled(activity, checked);
-            Toast.makeText(activity, checked ? "已切换为液态玻璃" : "已切换为纯白卡片", Toast.LENGTH_SHORT).show();
-            activity.switchTab(4);
+            Ui.setDynamicIslandEnabled(activity, checked);
+            Toast.makeText(activity, checked ? "已开启首页灵动状态条" : "已关闭首页灵动状态条",
+                    Toast.LENGTH_SHORT).show();
         });
         row.addView(toggle);
         return row;
+    }
+
+    /** 带色板预览的主题选择器；选择保存在全局 UI 偏好，不按账号清除。 */
+    private void showThemePicker() {
+        LinearLayout body = Ui.linear(activity, true);
+        body.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 4),
+                Ui.dp(activity, 8), Ui.dp(activity, 4));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("选择喜欢的界面")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .create();
+        for (String id : Ui.themeIds()) body.addView(themeOption(id, dialog));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(Ui.round(activity, Ui.SURFACE, 24));
+        }
+    }
+
+    private View themeOption(String id, AlertDialog dialog) {
+        boolean selected = Ui.theme().equals(id);
+        LinearLayout card = Ui.card(activity);
+        card.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 12),
+                Ui.dp(activity, 12), Ui.dp(activity, 12));
+        if (selected) card.setBackground(Ui.round(activity, Ui.SURFACE, 16, Ui.PRIMARY, 2));
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int[] colors = Ui.previewColors(id);
+        GradientDrawable preview = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{colors[0], colors[1], colors[2]});
+        preview.setCornerRadius(Ui.dp(activity, 14));
+        View swatch = new View(activity);
+        swatch.setBackground(preview);
+        row.addView(swatch, new LinearLayout.LayoutParams(Ui.dp(activity, 72), Ui.dp(activity, 52)));
+        LinearLayout labels = Ui.linear(activity, true);
+        labels.setPadding(Ui.dp(activity, 14), 0, 0, 0);
+        labels.addView(Ui.bold(activity, Ui.themeName(id), 15, Ui.TEXT));
+        labels.addView(Ui.caption(activity, Ui.themeDescription(id)));
+        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Ui.text(activity, selected ? "✓" : "›", 22,
+                selected ? Ui.PRIMARY : Ui.MUTED));
+        card.addView(row);
+        card.setOnClickListener(v -> {
+            Ui.setTheme(activity, id);
+            dialog.dismiss();
+            activity.applyTheme();
+            Toast.makeText(activity, "已切换为「" + Ui.themeName(id) + "」", Toast.LENGTH_SHORT).show();
+        });
+        Ui.selectable(card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
+        card.setLayoutParams(lp);
+        return card;
     }
 
     private View switchRow(String title, String subtitle, String key, boolean fallback) {
@@ -222,6 +282,7 @@ public class ProfilePage implements Page {
         text.addView(Ui.caption(activity, subtitle));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch toggle = new Switch(activity);
+        toggle.setContentDescription(title);
         toggle.setChecked(store.getBool(key, fallback));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             store.putBool(key, checked);
@@ -232,17 +293,27 @@ public class ProfilePage implements Page {
     }
 
     private View actionRow(String title, String subtitle, Runnable action) {
+        return actionRow(title, subtitle, action, false);
+    }
+
+    private View actionRow(String title, String subtitle, Runnable action, boolean danger) {
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 12));
         LinearLayout text = Ui.linear(activity, true);
-        text.addView(Ui.bold(activity, title, 14, Ui.TEXT));
+        text.addView(Ui.bold(activity, title, 14, danger ? Ui.RED : Ui.TEXT));
         text.addView(Ui.caption(activity, subtitle));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(Ui.text(activity, "›", 23, Ui.MUTED));
+        row.addView(Ui.text(activity, "›", 23, danger ? Ui.RED : Ui.MUTED));
+        row.setContentDescription(title + "，" + subtitle);
         row.setOnClickListener(v -> action.run());
         Ui.selectable(row);
         return row;
+    }
+
+    private void addAction(LinearLayout card, View row) {
+        if (card.getChildCount() > 0) card.addView(Ui.divider(activity));
+        card.addView(row);
     }
 
     private void openNotificationSettings() {
@@ -291,11 +362,8 @@ public class ProfilePage implements Page {
         activity.startActivity(new Intent(activity, CourseTeachersActivity.class));
     }
 
-    private void openJwxtPage(String title, String path) {
-        android.content.Intent it = new android.content.Intent(activity, JwxtPageActivity.class);
-        it.putExtra(JwxtPageActivity.EXTRA_TITLE, title);
-        it.putExtra(JwxtPageActivity.EXTRA_PATH, path);
-        activity.startActivity(it);
+    private void openServices() {
+        activity.startActivity(new Intent(activity, CampusServicesActivity.class));
     }
 
     /** 清空缓存：只删远端缓存，登录会话与自定义课程保留，下次进前台重新同步。 */
@@ -313,7 +381,7 @@ public class ProfilePage implements Page {
 
     /** 重置所有数据：清空本地与缓存，并退出登录。 */
     private void confirmResetAll() {
-        new AlertDialog.Builder(activity).setTitle("重置所有数据")
+        AlertDialog resetDialog = new AlertDialog.Builder(activity).setTitle("重置所有数据")
                 .setMessage("会删除全部本地数据（自定义课程、偏好、提醒、已同步缓存）并退出登录。"
                         + "此操作不可撤销。")
                 .setNegativeButton("取消", null)
@@ -329,6 +397,7 @@ public class ProfilePage implements Page {
                     // 1.9.11：重置等于退出登录，同样立即门禁。
                     activity.runLoginGate();
                 }).show();
+        resetDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Ui.RED);
     }
 
     /** 普通登录只走移动平台账号；教务密码在另一个学校页面单独输入。 */

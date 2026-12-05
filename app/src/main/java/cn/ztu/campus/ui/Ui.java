@@ -24,93 +24,201 @@ import android.widget.TextView;
 /**
  * 轻量 UI 工具：统一间距、字体、卡片与配色，不依赖第三方控件库。
  *
- * 配色固定为浅色一套（用户明确不要深色），不再读取系统的深色开关。
- * 卡片是白底 + 16dp 圆角 + 2dp 高度，不描边：白卡与浅灰蓝页面底靠明度差分层，
- * 与 1.8.x 的观感一致（1.9.0 玻璃、1.9.1 描边白卡都已撤回）。
+ * 三套可持久化主题共用这里的语义色。页面只引用 PRIMARY / TEXT / SURFACE 等
+ * 语义值，切换主题后重建视图即可，不需要每个页面各写一套颜色。
  */
 public final class Ui {
     private Ui() {}
 
-    public static final int PRIMARY = Color.rgb(21, 107, 120);
-    public static final int PRIMARY_DARK = Color.rgb(14, 78, 89);
-    public static final int ACCENT = Color.rgb(244, 162, 97);
-    public static final int BG = Color.rgb(245, 247, 250);
-    public static final int TEXT = Color.rgb(24, 36, 43);
-    public static final int MUTED = Color.rgb(105, 123, 133);
-    public static final int BORDER = Color.rgb(229, 236, 239);
+    public static final String THEME_GLASS = "glass";
+    public static final String THEME_LIGHT = "light";
+    public static final String THEME_DARK = "dark";
+    public static final String THEME_PREF = "interface_theme";
+    public static final String ISLAND_PREF = "dynamic_island_enabled";
+    private static final String[] THEME_IDS = {THEME_GLASS, THEME_LIGHT, THEME_DARK};
+    private static final String[] THEME_NAMES = {"液态玻璃", "清爽浅色", "静谧深色"};
+    private static final String[] THEME_DESCRIPTIONS = {
+            "柔光背景、半透明卡片与细腻高光描边",
+            "纯白卡片、清晰边界，适合长时间阅读",
+            "低亮度墨青背景，夜间查看更舒适"
+    };
+
+    public static int PRIMARY = Color.rgb(21, 107, 120);
+    public static int PRIMARY_DARK = Color.rgb(14, 78, 89);
+    public static int ACCENT = Color.rgb(196, 119, 43);
+    public static int BG = Color.rgb(245, 247, 250);
+    public static int TEXT = Color.rgb(24, 36, 43);
+    public static int MUTED = Color.rgb(105, 123, 133);
+    public static int BORDER = Color.rgb(229, 236, 239);
     /** 纯白：品牌渐变上的文字/图标、头像、logo 底色都用它。 */
     public static final int WHITE = Color.WHITE;
     /** 卡片、输入框、导航栏等「面」的底色。 */
-    public static final int SURFACE = Color.WHITE;
-    public static final int GREEN = Color.rgb(42, 157, 143);
-    public static final int RED = Color.rgb(220, 92, 78);
-    public static final int BLUE = Color.rgb(76, 120, 168);
+    public static int SURFACE = Color.WHITE;
+    public static int GREEN = Color.rgb(42, 157, 143);
+    public static int RED = Color.rgb(220, 92, 78);
+    public static int BLUE = Color.rgb(76, 120, 168);
     /** 课表空格底色：比 BG 略深一档，让网格线和格子分得开。 */
-    public static final int SHEET = Color.rgb(241, 244, 246);
+    public static int SHEET = Color.rgb(241, 244, 246);
     /** 品牌渐变的第三段色（首页/成绩/考试/我的四处卡片共用）。 */
-    public static final int GRADIENT_END = Color.rgb(38, 137, 143);
+    public static int GRADIENT_END = Color.rgb(38, 137, 143);
 
-    /** 液态玻璃全局开关：true 时 card() 走玻璃样式，false 回纯白卡。 */
+    /** 保留给旧页面判断；现在由 interface_theme 派生。 */
     public static boolean glassEnabled = true;
+    public static boolean dynamicIslandEnabled = true;
+    private static String currentTheme = THEME_GLASS;
     /** 玻璃开关持久化键（全局偏好，不按账号分区）。 */
     public static final String GLASS_PREF = "glass_enabled";
     private static final String GLASS_PREFS_FILE = "zt_campus_ui";
 
     /** 玻璃背景渐变（蓝白渐变，蓝色加深让玻璃卡透色更明显）。 */
-    private static final int GLASS_BG_TOP = Color.rgb(222, 235, 252);     // 更蓝
-    private static final int GLASS_BG_MID = Color.rgb(230, 240, 252);
-    private static final int GLASS_BG_BOTTOM = Color.rgb(243, 246, 250); // 底部浅灰收尾
+    private static int backgroundTop = Color.rgb(222, 235, 252);
+    private static int backgroundMid = Color.rgb(230, 240, 252);
+    private static int backgroundBottom = Color.rgb(243, 246, 250);
 
-    private static final int[] COURSE_BG = {
+    private static int[] COURSE_BG = {
             Color.rgb(226, 241, 242), Color.rgb(234, 239, 250), Color.rgb(250, 239, 225),
             Color.rgb(237, 231, 248), Color.rgb(229, 243, 232), Color.rgb(250, 232, 235)
     };
-    private static final int[] COURSE_FG = {
+    private static int[] COURSE_FG = {
             Color.rgb(20, 113, 122), Color.rgb(67, 91, 158), Color.rgb(183, 111, 39),
             Color.rgb(113, 79, 163), Color.rgb(44, 129, 74), Color.rgb(177, 76, 94)
     };
 
-    /**
-     * 配色入口：整套颜色已固定为浅色常量，这里不再有分支。
-     * 保留方法是为了让各 Activity/页面在构建视图前有统一的一行调用点，
-     * 将来若要重新支持主题切换，只在这里扩展即可。
-     */
+    /** 所有 Activity 都在构建视图前调用；同时设置系统 AlertDialog 的明暗主题。 */
     public static void init(Context context) {
-        // 固定浅色，无须按系统深色开关换色。
-        // 玻璃开关持久化：从全局 UI 偏好读取（默认开）。
         try {
-            glassEnabled = context.getApplicationContext()
-                    .getSharedPreferences(GLASS_PREFS_FILE, Context.MODE_PRIVATE)
-                    .getBoolean(GLASS_PREF, true);
+            android.content.SharedPreferences prefs = context.getApplicationContext()
+                    .getSharedPreferences(GLASS_PREFS_FILE, Context.MODE_PRIVATE);
+            String fallback = prefs.getBoolean(GLASS_PREF, true) ? THEME_GLASS : THEME_LIGHT;
+            currentTheme = normalizeTheme(prefs.getString(THEME_PREF, fallback));
+            dynamicIslandEnabled = prefs.getBoolean(ISLAND_PREF, true);
         } catch (Exception ignored) {
-            glassEnabled = true;
+            currentTheme = THEME_GLASS;
+            dynamicIslandEnabled = true;
         }
+        applyPalette();
+        context.setTheme(isDark() ? cn.ztu.campus.R.style.Theme_ZTCampus_Dark
+                : cn.ztu.campus.R.style.Theme_ZTCampus);
     }
 
-    /** 写玻璃开关（全局）。 */
+    /** 兼容旧调用，同时把旧玻璃开关迁移为完整主题。 */
     public static void setGlassEnabled(Context context, boolean enabled) {
-        glassEnabled = enabled;
+        setTheme(context, enabled ? THEME_GLASS : THEME_LIGHT);
+    }
+
+    public static void setTheme(Context context, String theme) {
+        currentTheme = normalizeTheme(theme);
+        applyPalette();
         context.getApplicationContext()
                 .getSharedPreferences(GLASS_PREFS_FILE, Context.MODE_PRIVATE)
-                .edit().putBoolean(GLASS_PREF, enabled).apply();
+                .edit().putString(THEME_PREF, currentTheme)
+                .putBoolean(GLASS_PREF, glassEnabled).apply();
     }
 
-    /** 页面背景：玻璃开时用蓝白渐变（让玻璃卡透出色彩），关时纯 BG。 */
-    public static Drawable pageBackground() {
-        if (!glassEnabled) {
-            GradientDrawable d = new GradientDrawable();
-            d.setColor(BG);
-            return d;
+    public static void setDynamicIslandEnabled(Context context, boolean enabled) {
+        dynamicIslandEnabled = enabled;
+        context.getApplicationContext()
+                .getSharedPreferences(GLASS_PREFS_FILE, Context.MODE_PRIVATE)
+                .edit().putBoolean(ISLAND_PREF, enabled).apply();
+    }
+
+    public static String theme() { return currentTheme; }
+    public static String[] themeIds() { return THEME_IDS.clone(); }
+
+    public static String themeName(String id) {
+        int index = themeIndex(id);
+        return THEME_NAMES[index];
+    }
+
+    public static String themeDescription(String id) {
+        return THEME_DESCRIPTIONS[themeIndex(id)];
+    }
+
+    public static boolean isDark() { return THEME_DARK.equals(currentTheme); }
+
+    /** 主题选择器的小色板，不修改当前主题。 */
+    public static int[] previewColors(String id) {
+        String theme = normalizeTheme(id);
+        if (THEME_DARK.equals(theme)) {
+            return new int[]{Color.rgb(10, 23, 32), Color.rgb(20, 47, 58),
+                    Color.rgb(15, 118, 110), Color.rgb(237, 245, 247)};
         }
-        GradientDrawable d = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{GLASS_BG_TOP, GLASS_BG_MID, GLASS_BG_BOTTOM});
-        return d;
+        if (THEME_LIGHT.equals(theme)) {
+            return new int[]{Color.rgb(245, 247, 250), Color.WHITE,
+                    Color.rgb(21, 107, 120), Color.rgb(24, 36, 43)};
+        }
+        return new int[]{Color.rgb(211, 230, 252), Color.rgb(240, 231, 252),
+                Color.rgb(21, 107, 120), Color.WHITE};
+    }
+
+    private static int themeIndex(String id) {
+        String theme = normalizeTheme(id);
+        for (int i = 0; i < THEME_IDS.length; i++) if (THEME_IDS[i].equals(theme)) return i;
+        return 0;
+    }
+
+    private static String normalizeTheme(String id) {
+        for (String theme : THEME_IDS) if (theme.equals(id)) return theme;
+        return THEME_GLASS;
+    }
+
+    private static void applyPalette() {
+        glassEnabled = THEME_GLASS.equals(currentTheme);
+        if (isDark()) {
+            PRIMARY = Color.rgb(45, 157, 151);
+            PRIMARY_DARK = Color.rgb(7, 25, 34);
+            ACCENT = Color.rgb(244, 177, 109);
+            BG = Color.rgb(10, 20, 28);
+            TEXT = Color.rgb(237, 245, 247);
+            MUTED = Color.rgb(157, 178, 188);
+            BORDER = Color.rgb(43, 64, 75);
+            SURFACE = Color.rgb(21, 39, 49);
+            GREEN = Color.rgb(91, 199, 166);
+            RED = Color.rgb(244, 132, 119);
+            BLUE = Color.rgb(128, 175, 224);
+            SHEET = Color.rgb(16, 33, 43);
+            GRADIENT_END = Color.rgb(26, 103, 111);
+            backgroundTop = Color.rgb(8, 24, 34);
+            backgroundMid = Color.rgb(12, 28, 39);
+            backgroundBottom = BG;
+            COURSE_BG = new int[]{0xFF173D42, 0xFF202E4B, 0xFF473421,
+                    0xFF35294B, 0xFF193D31, 0xFF482B34};
+            COURSE_FG = new int[]{0xFF75D8DA, 0xFFAEBFFF, 0xFFFFC47D,
+                    0xFFD0B5FF, 0xFF8ADFAE, 0xFFFFA7B8};
+            return;
+        }
+        PRIMARY = Color.rgb(21, 107, 120);
+        PRIMARY_DARK = Color.rgb(14, 78, 89);
+        ACCENT = Color.rgb(196, 119, 43);
+        BG = Color.rgb(245, 247, 250);
+        TEXT = Color.rgb(24, 36, 43);
+        MUTED = Color.rgb(105, 123, 133);
+        BORDER = Color.rgb(229, 236, 239);
+        SURFACE = Color.WHITE;
+        GREEN = Color.rgb(42, 137, 116);
+        RED = Color.rgb(205, 75, 65);
+        BLUE = Color.rgb(76, 120, 168);
+        SHEET = Color.rgb(241, 244, 246);
+        GRADIENT_END = Color.rgb(38, 137, 143);
+            COURSE_BG = new int[]{0xFFE2F1F2,
+                0xFFEAEFFA, 0xFFFAEFE1, 0xFFEDE7F8, 0xFFE5F3E8, 0xFFFAE8EB};
+        COURSE_FG = new int[]{0xFF14717A, 0xFF435B9E, 0xFFB76F27,
+                0xFF714FA3, 0xFF2C814A, 0xFFB14C5E};
+        backgroundTop = glassEnabled ? Color.rgb(216, 232, 252) : BG;
+        backgroundMid = glassEnabled ? Color.rgb(237, 231, 250) : BG;
+        backgroundBottom = glassEnabled ? Color.rgb(240, 247, 249) : BG;
+    }
+
+    /** 玻璃主题使用柔和的蓝紫环境光，浅色/深色仍保持克制的背景层次。 */
+    public static Drawable pageBackground() {
+        return new AmbientBackgroundDrawable(backgroundTop, backgroundMid, backgroundBottom,
+                withAlpha(PRIMARY, glassEnabled ? 28 : 15),
+                withAlpha(isDark() ? BLUE : Color.rgb(151, 125, 211), glassEnabled ? 25 : 10));
     }
 
     /** 页面背景色（纯色，用于 setBackgroundColor 的地方）。玻璃开时给顶部蓝白色。 */
     public static int pageBackgroundColor() {
-        return glassEnabled ? GLASS_BG_TOP : BG;
+        return backgroundTop;
     }
 
     /** 卡片底色。 */
@@ -120,7 +228,7 @@ public final class Ui {
 
     /** 输入框提示色。 */
     public static int hint() {
-        return Color.rgb(155, 168, 175);
+        return isDark() ? Color.rgb(124, 148, 159) : Color.rgb(155, 168, 175);
     }
 
     public static int dp(Context c, float value) {
@@ -181,6 +289,23 @@ public final class Ui {
         return bold(c, value, 20, TEXT);
     }
 
+    /** 子页面统一顶栏：清晰的返回入口、48dp 触控区与无障碍说明。 */
+    public static LinearLayout topBar(Context c, String value, Runnable back) {
+        LinearLayout bar = linear(c, false);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView button = bold(c, "‹", 30, PRIMARY);
+        button.setGravity(Gravity.CENTER);
+        button.setContentDescription("返回");
+        button.setBackground(round(c, withAlpha(PRIMARY, isDark() ? 32 : 18), 16));
+        button.setOnClickListener(v -> back.run());
+        bar.addView(button, new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        TextView title = title(c, value);
+        title.setPadding(dp(c, 14), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return bar;
+    }
+
     public static TextView section(Context c, String value) {
         TextView tv = bold(c, value, 17, TEXT);
         tv.setPadding(0, dp(c, 8), 0, dp(c, 8));
@@ -210,8 +335,8 @@ public final class Ui {
         if (glassEnabled) return glassCard(c);
         LinearLayout card = linear(c, true);
         card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
-        card.setBackground(round(c, SURFACE, 16));
-        card.setElevation(dp(c, 2));
+        card.setBackground(round(c, SURFACE, 16, BORDER, isDark() ? 1 : 0));
+        card.setElevation(dp(c, isDark() ? 0 : 2));
         return card;
     }
 
@@ -225,6 +350,12 @@ public final class Ui {
         card.setBackground(new GlassDrawable(dp(c, 16), dp(c, 1)));
         // 玻璃本身有外阴影语义（下边缘暗弧线），不再叠系统 elevation。
         return card;
+    }
+
+    /** 底部导航与卡片使用同一种材质，避免玻璃页面底部突然出现一块纯白。 */
+    public static Drawable navigationBackground(Context c) {
+        if (glassEnabled) return new GlassDrawable(dp(c, 22), dp(c, 1));
+        return round(c, SURFACE, 0);
     }
 
     public static GradientDrawable round(int color, float radiusDp, Integer strokeColor, int strokeDp) {
@@ -254,7 +385,8 @@ public final class Ui {
     public static TextView button(Context c, String value) {
         TextView tv = bold(c, value, 14, Color.WHITE);
         tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(c, 44));
+        tv.setMinHeight(dp(c, 48));
+        tv.setMinWidth(dp(c, 48));
         tv.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
         tv.setBackground(round(c, PRIMARY, 12));
         tv.setClickable(true);
@@ -264,7 +396,8 @@ public final class Ui {
     public static TextView outlineButton(Context c, String value) {
         TextView tv = bold(c, value, 13, PRIMARY);
         tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(c, 40));
+        tv.setMinHeight(dp(c, 48));
+        tv.setMinWidth(dp(c, 48));
         tv.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8));
         tv.setBackground(round(c, SURFACE, 12, BORDER, 1));
         tv.setClickable(true);
@@ -277,8 +410,15 @@ public final class Ui {
      */
     public static Spinner spinner(Context c, String[] items) {
         Spinner spinner = new Spinner(c);
+        spinner.setAdapter(spinnerAdapter(c, items));
+        spinner.setMinimumHeight(dp(c, 48));
+        spinner.setPopupBackgroundDrawable(round(c, SURFACE, 12, BORDER, 1));
+        return spinner;
+    }
+
+    /** 与 {@link #spinner(Context, String[])} 同色的适配器，供异步更新选项时复用。 */
+    public static ArrayAdapter<String> spinnerAdapter(Context c, String[] items) {
         final int color = TEXT;
-        final int surface = Color.WHITE;
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(c, android.R.layout.simple_spinner_item, items) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
@@ -292,14 +432,12 @@ public final class Ui {
             public View getDropDownView(int position, View convertView, ViewGroup parent) {
                 TextView view = (TextView) super.getDropDownView(position, convertView, parent);
                 view.setTextColor(color);
-                view.setBackgroundColor(surface);
                 view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 return view;
             }
         };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        return spinner;
+        return adapter;
     }
 
     public static View divider(Context c) {
@@ -343,6 +481,7 @@ public final class Ui {
         view.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, out, true);
         view.setForeground(view.getContext().getDrawable(out.resourceId));
         view.setClickable(true);
+        view.setMinimumHeight(dp(view.getContext(), 48));
     }
 
     public static int courseBg(int index) {
