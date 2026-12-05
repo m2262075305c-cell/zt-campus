@@ -5,30 +5,31 @@
 
 ---
 
-## 一、要改的就一行
+## 一、仓库配置（本项目已默认配好）
 
-在项目根目录创建 `local.properties`（**已在 .gitignore，不会提交**），加两行：
+`app/build.gradle` 已默认配置本项目的公开仓库，正常执行 `release.ps1` 就会编入更新模块。
+fork 后需要改查自己的仓库时，才在项目根目录创建 `local.properties`（已 gitignore）覆盖：
 
 ```properties
 updateOwner=你的GitHub用户名
 updateRepo=zt-campus
 ```
 
-然后重新构建即可。**不需要改任何 Java 代码。**
+然后重新构建即可，不需要改 Java 代码。
 
 > `local.properties` 里通常还有 `sdk.dir=...`，如果是 Android Studio 生成的就保留原内容，只在末尾追加这两行。
 
 ---
 
-## 二、不配置会怎样
+## 二、什么情况下会被禁用
 
-`updateOwner` 保持默认占位符 `YOUR_GITHUB_NAME` 时：
+只有显式把 `updateOwner` 设为占位符 `YOUR_GITHUB_NAME` 时：
 
 - 更新检查**完全禁用**，一个网络请求都不发
 - R8 会把整段更新代码当死代码删掉（实测 dex 里 `api.github.com` 出现 0 次）
-- 「检查更新」按钮点击后提示「已是最新版本」
+- 1.9.21 起「检查更新」会明确提示「检查失败：未配置更新仓库」
 
-这个设计是刻意的：**没配置就不该偷偷联网**。
+自动检查仍然静默，不发任何网络请求。
 
 ---
 
@@ -41,8 +42,8 @@ updateRepo=zt-campus
 `app/build.gradle`：
 
 ```groovy
-versionCode 46          // 每次 +1，必须递增
-versionName '1.9.15'    // 用户看到的版本号
+versionCode 52          // 每次 +1，必须递增
+versionName '1.9.21'    // 用户看到的版本号
 ```
 
 ### 2. 出包
@@ -54,10 +55,13 @@ powershell -ExecutionPolicy Bypass -File .\release.ps1
 ### 3. 建 Release（tag 必须是 v开头+版本号）
 
 1. 打开 `https://github.com/你的用户名/zt-campus/releases/new`
-2. **Choose a tag** 填 `v1.9.15` → Create new tag
-3. 标题填 `昭院通 1.9.15`
-4. **Attach binaries** → 上传 `artifacts/ZTCampus-1.9.15.apk`
+2. **Choose a tag** 填 `v1.9.21` → Create new tag
+3. 标题填 `昭院通 1.9.21`
+4. **Attach binaries** → 上传 `artifacts/ZTCampus-1.9.21.apk`
 5. Publish release
+
+**只执行 `git push origin v1.9.21` 不够。** Tag 只是 Git 标签，`/releases/latest`
+只读取已经 Publish 的正式 Release；草稿和 Pre-release 也不会成为 latest。
 
 ### 4. 就完成了
 
@@ -91,7 +95,14 @@ FileProvider 提供 content:// → 调起系统安装器
 
 ### 用户点了「以后再说」
 
-记住这个版本号，**同一版本不再提示**。等发布下一个版本才会再弹。
+记住这个版本号，**同一版本不再自动提示**。等发布下一个版本才会再自动弹。
+用户主动点「我的 → 检查更新」时不受此限制，可以重新查看该版本。
+
+### 手动检查的结果
+
+- 确实没有更高版本：显示「已是最新版本」。
+- 只有 Tag、Release 未发布：显示「检查失败：还没有已发布的版本」。
+- 断网、限流或服务异常：显示真实失败原因，不再冒充「已是最新」。
 
 ---
 
@@ -143,7 +154,20 @@ App 会检测并引导到系统设置页，用户开启后返回即可继续。
 
 如果没弹提示，检查：
 
-1. `local.properties` 里的 owner/repo 是否填对
+1. APK 是否包含更新模块（1.9.19 / 1.9.20 的旧 APK 没有，见下节）
 2. 是否刚检查过（24 小时内不会重复检查，可在「我的 → 检查更新」手动触发）
-3. Release 的 tag 是否是 `v版本号` 格式
-4. 是否点过「以后再说」（同一版本被记住了）
+3. 是否真正 **Publish release**，而不只是 push Tag
+4. Release 的 tag 是否是 `v版本号` 格式，APK 是否已上传
+5. 自动检查是否点过「以后再说」；手动检查不受它影响
+
+---
+
+## 七、1.9.21 修复说明
+
+实测 1.9.19 与 1.9.20 旧 APK 的 dex 中更新类数量均为 0：构建时仓库地址是占位符，
+R8 将更新模块整体删除。这两版无法靠发布 Release 恢复更新检查，用户需要**手动下载并
+覆盖安装一次 1.9.21 或更高版本**。签名一致，应用数据保留。
+
+1.9.21 起默认仓库地址进入正式构建；同时修复手动检查被「以后再说」拦截，以及
+404、断网、未配置都误报「已是最新版本」的问题。以后从 1.9.21 升到更新版本即可走
+应用内检查、下载和安装闭环。

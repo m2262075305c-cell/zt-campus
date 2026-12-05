@@ -84,6 +84,15 @@ public class UpdateCheckerTest {
     }
 
     @Test
+    public void nineteenCanDiscoverTwentyAndTwentyOne() {
+        assertTrue(VersionCompare.isNewer(
+                VersionCompare.normalize("v1.9.20"), "1.9.19"));
+        assertTrue(VersionCompare.isNewer(
+                VersionCompare.normalize("v1.9.21"), "1.9.20"));
+        assertFalse(VersionCompare.isNewer("1.9.21", "1.9.21"));
+    }
+
+    @Test
     public void futureTwoDigitPatchStillWorks() {
         // 1.9.9 → 1.9.10 → 1.9.11 … 直到 1.9.100 都要正常
         assertTrue(VersionCompare.isNewer("1.9.100", "1.9.99"));

@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
      */
     private void checkUpdateOnLaunch() {
         try {
-            cn.ztu.campus.update.UpdateChecker.check(this, false, info -> {
+            cn.ztu.campus.update.UpdateChecker.check(this, false, (info, error) -> {
                 if (info == null || isFinishing()) return;
                 // 更新提示属于次要信息：用户正在做别的事（比如刚进登录页）时不打断。
                 if (pages == null) return;

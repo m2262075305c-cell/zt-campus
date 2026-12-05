@@ -109,16 +109,18 @@ export ANDROID_HOME=/path/to/android-sdk   # Windows: set ANDROID_HOME=...
 ./gradlew :app:assembleRelease
 ```
 
-### 关于应用内更新（可选）
+### 关于应用内更新
 
-App 内置了版本检查，但它需要一个仓库坐标才知道去哪查。在项目根目录建 `local.properties`：
+本项目已在 `app/build.gradle` 默认配置公开仓库，正常构建即可使用版本检查。
+fork 后需要改查自己的仓库时，在项目根目录的 `local.properties` 中覆盖：
 
 ```properties
 updateOwner=你的GitHub用户名
 updateRepo=zt-campus
 ```
 
-不配置时该功能**完全禁用**，不会发任何网络请求。详见 [应用内更新配置](docs/IN-APP-UPDATE.md)。
+只有显式把 `updateOwner` 设为占位符 `YOUR_GITHUB_NAME` 才会禁用网络请求。
+详见 [应用内更新配置](docs/IN-APP-UPDATE.md)。
 
 ### 关于签名
 
@@ -140,7 +142,7 @@ release 构建需要你自己的签名密钥。在 `app/build.gradle` 里配置�
 ./gradlew :app:testDebugUnitTest
 ```
 
-91 项测试，覆盖时间解析、学号脱敏、跳转策略、协议字符串、发布清单逻辑等纯函数。
+170 项测试，覆盖时间解析、学号脱敏、跳转策略、版本比较、协议字符串、发布清单逻辑等纯函数。
 
 ---
 

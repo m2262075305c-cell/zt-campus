@@ -433,11 +433,13 @@ public class ProfilePage implements Page {
      */
     private void checkUpdateManually() {
         Toast.makeText(activity, "正在检查更新…", Toast.LENGTH_SHORT).show();
-        cn.ztu.campus.update.UpdateChecker.check(activity, true, info -> {
+        cn.ztu.campus.update.UpdateChecker.check(activity, true, (info, error) -> {
             if (info == null) {
-                // 手动检查时不能静默：用户点了没反应会以为坏了。
-                Toast.makeText(activity, "已是最新版本（" + BuildConfig.VERSION_NAME + "）",
-                        Toast.LENGTH_LONG).show();
+                // 无新版与检查失败必须区分，不能把所有异常都误报成「已是最新」。
+                String message = error == null || error.isEmpty()
+                        ? "已是最新版本（" + BuildConfig.VERSION_NAME + "）"
+                        : "检查失败：" + error;
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
                 return;
             }
             showUpdateDialog(info, true);

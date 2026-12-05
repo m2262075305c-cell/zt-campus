@@ -31,8 +31,8 @@ import cn.ztu.campus.data.LocalStore;
  *   不能只比字符串：`1.9.9` 与 `1.9.10` 按字典序会得出错误结论。
  *   所以拆成数字数组逐段比较，段数不同时短的补 0。
  *
- * 网络失败、被墙、仓库改名、返回体异常——一律静默忽略，绝不打扰用户。
- * 更新提示是「锦上添花」，不能因为它让 App 变卡或弹错误。
+ * 自动检查时网络失败静默忽略；手动检查通过 error 给出真实原因，
+ * 不能把 404、断网或更新模块未配置误报成「已是最新版本」。
  */
 public final class UpdateChecker {
 
@@ -69,9 +69,9 @@ public final class UpdateChecker {
         }
     }
 
-    /** 回调在主线程执行；没有新版或检查失败时传 null。 */
+    /** 回调在主线程执行；没有新版时 info=null 且 error 为空，失败时 error 非空。 */
     public interface Callback {
-        void onResult(Info info);
+        void onResult(Info info, String error);
     }
 
     /**
@@ -83,8 +83,8 @@ public final class UpdateChecker {
         final Handler ui = new Handler(Looper.getMainLooper());
 
         if (!ENABLED) {
-            // 未配置仓库：直接返回，不发任何请求。
-            if (callback != null) ui.post(() -> callback.onResult(null));
+            // 未配置仓库：直接返回，不发任何请求；手动检查需要知道真实原因。
+            if (callback != null) ui.post(() -> callback.onResult(null, "未配置更新仓库"));
             return;
         }
 
@@ -92,7 +92,7 @@ public final class UpdateChecker {
             long last = parseLong(store.getString(KEY_LAST_CHECK, "0"));
             if (System.currentTimeMillis() - last < CHECK_TTL_MS) {
                 // 节流期内直接返回，避免冷启动多打一次网络。
-                if (callback != null) ui.post(() -> callback.onResult(null));
+                if (callback != null) ui.post(() -> callback.onResult(null, ""));
                 return;
             }
         }
@@ -100,22 +100,36 @@ public final class UpdateChecker {
         ExecutorService worker = Executors.newSingleThreadExecutor();
         worker.execute(() -> {
             Info info = null;
+            String error = "";
             try {
                 info = fetch();
                 store.putString(KEY_LAST_CHECK, String.valueOf(System.currentTimeMillis()));
-                // 用户点过「忽略这个版本」就不再提示，直到下次真正发新版。
-                if (info != null) {
+                // 自动检查遵守「以后再说」；用户主动点「检查更新」时必须允许重新查看。
+                if (!force && info != null) {
                     String skip = store.getString(KEY_SKIP_VERSION, "");
                     if (skip.equals(info.version)) info = null;
                 }
-            } catch (Throwable ignored) {
-                // 静默：更新检查不该产生任何用户可见错误。
+            } catch (Throwable failure) {
+                error = friendlyError(failure);
             } finally {
                 worker.shutdown();
             }
             final Info result = info;
-            if (callback != null) ui.post(() -> callback.onResult(result));
+            final String resultError = error;
+            if (callback != null) ui.post(() -> callback.onResult(result, resultError));
         });
+    }
+
+    private static String friendlyError(Throwable failure) {
+        if (failure instanceof FetchException) return failure.getMessage();
+        return "无法连接更新服务，请检查网络后重试";
+    }
+
+    /** 已转成可展示、不包含仓库地址和敏感信息的发布服务错误。 */
+    private static final class FetchException extends Exception {
+        FetchException(String message) {
+            super(message);
+        }
     }
 
     /** 记住「这个版本用户不想更新」，下次不再提示同一版。 */
@@ -151,13 +165,16 @@ public final class UpdateChecker {
             // GitHub API 要求带 UA，否则返回 403。
             conn.setRequestProperty("User-Agent", "ZTCampus/" + BuildConfig.VERSION_NAME);
             conn.setRequestProperty("Accept", "application/vnd.github+json");
-            if (conn.getResponseCode() != 200) return null;
+            int status = conn.getResponseCode();
+            // /releases/latest 在只有 Tag、Release 为草稿或尚未创建时返回 404。
+            if (status == 404) throw new FetchException("还没有已发布的版本");
+            if (status != 200) throw new FetchException("更新服务暂时不可用（HTTP " + status + "）");
 
             String body = readAll(conn.getInputStream());
             JSONObject json = new JSONObject(body);
             String tag = json.optString("tag_name", "");
             String remoteVersion = normalizeVersion(tag);
-            if (remoteVersion.isEmpty()) return null;
+            if (remoteVersion.isEmpty()) throw new FetchException("发布版本号无法识别");
             if (!isNewer(remoteVersion, BuildConfig.VERSION_NAME)) return null;
 
             String notes = json.optString("body", "");
