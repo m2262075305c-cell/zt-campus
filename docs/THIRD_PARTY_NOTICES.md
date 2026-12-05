@@ -25,7 +25,7 @@ Apache License 2.0 与项目自身的 MIT 许可证兼容（Apache-2.0 → MIT �
 - gitleon/WakeupSchedule_Kotlin（Apache-2.0）
 - DanXi-Dev/DanXi（许可证以原仓库为准）
 
-热水协议部分对照了 quzhi-campus（趣智校园第三方客户端，4.0.0）的协议实现，
+热水协议与订单恢复规则对照了 quzhi-campus（趣智校园第三方客户端，4.0.0）的实现，
 用于确认端点、参数与扫码格式；昭院通的实现为纯 Java 重写，未复制其 Kotlin 源码。
 
 这些参考不构成代码复制。当前未将上述项目的代码、图片、图标、字体或品牌资源打包进应用。

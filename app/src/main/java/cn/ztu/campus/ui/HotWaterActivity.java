@@ -25,6 +25,8 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import cn.ztu.campus.data.HotWaterRepository;
+import cn.ztu.campus.data.HotWaterSessionStore;
 import cn.ztu.campus.data.HotWaterStore;
 import cn.ztu.campus.data.NearbyDeviceScanner;
 import cn.ztu.campus.net.HotWaterApi;
@@ -39,10 +41,16 @@ public class HotWaterActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private HotWaterStore store;
     private HotWaterConfig config;
+    private TextView accountTitle;
+    private TextView loginButton;
+    private TextView deviceCodeText;
+    private TextView scanButton;
     private TextView balanceText;
     private TextView statusText;
     private TextView hintText;
     private TextView toggleButton;
+    private HotWaterRepository.Action currentAction = HotWaterRepository.Action.NONE;
+    private int generation;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -68,12 +76,12 @@ public class HotWaterActivity extends Activity {
 
         // 账户卡
         LinearLayout accountCard = Ui.card(this);
-        TextView accountTitle = Ui.bold(this, config.isComplete() ? "已登录 · " + mask(config.telephone) : "未登录趣智校园", 15, Ui.TEXT);
+        accountTitle = Ui.bold(this, config.isLoggedIn() ? "已登录 · " + mask(config.telephone) : "未登录趣智校园", 15, Ui.TEXT);
         accountTitle.setPadding(0, 0, 0, Ui.dp(this, 8));
         accountCard.addView(accountTitle);
-        TextView loginBtn = Ui.button(this, config.isComplete() ? "重新登录" : "登录趣智校园");
-        loginBtn.setOnClickListener(v -> showLogin());
-        accountCard.addView(loginBtn);
+        loginButton = Ui.button(this, config.isLoggedIn() ? "重新登录" : "登录趣智校园");
+        loginButton.setOnClickListener(v -> showLogin());
+        accountCard.addView(loginButton);
         body.addView(accountCard);
         body.addView(Ui.space(this, 12));
 
@@ -82,16 +90,16 @@ public class HotWaterActivity extends Activity {
         TextView deviceTitle = Ui.bold(this, "热水设备", 15, Ui.TEXT);
         deviceTitle.setPadding(0, 0, 0, Ui.dp(this, 8));
         deviceCard.addView(deviceTitle);
-        TextView deviceCode = Ui.caption(this, config.snCode.isEmpty()
+        deviceCodeText = Ui.caption(this, config.snCode.isEmpty()
                 ? "未绑定设备：扫设备上的二维码，或用「附近设备」自动发现"
                 : "设备码 " + cn.ztu.campus.data.QrCodeParser.formatForDisplay(config.snCode));
-        deviceCode.setPadding(0, 0, 0, Ui.dp(this, 10));
-        deviceCard.addView(deviceCode);
+        deviceCodeText.setPadding(0, 0, 0, Ui.dp(this, 10));
+        deviceCard.addView(deviceCodeText);
 
         // 主入口：扫码
-        TextView scanBtn = Ui.button(this, config.snCode.isEmpty() ? "扫码绑定设备" : "扫码更换设备");
-        scanBtn.setOnClickListener(v -> startScan());
-        deviceCard.addView(scanBtn);
+        scanButton = Ui.button(this, config.snCode.isEmpty() ? "扫码绑定设备" : "扫码更换设备");
+        scanButton.setOnClickListener(v -> startScan());
+        deviceCard.addView(scanButton);
 
         // 次入口：附近设备（BLE）
         TextView nearbyBtn = Ui.outlineButton(this, "搜索附近的热水器");
@@ -117,7 +125,7 @@ public class HotWaterActivity extends Activity {
         balanceText.setGravity(Gravity.CENTER);
         balanceText.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         statusCard.addView(balanceText);
-        statusText = Ui.caption(this, "状态：未查询");
+        statusText = Ui.caption(this, "状态：请先登录并绑定设备");
         statusText.setGravity(Gravity.CENTER);
         statusCard.addView(statusText);
         hintText = Ui.caption(this, "");
@@ -154,6 +162,10 @@ public class HotWaterActivity extends Activity {
     }
 
     private void showLogin() {
+        if (busy) {
+            Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
         LinearLayout box = Ui.linear(this, true);
         box.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), 0);
         EditText phone = Ui.input(this, "趣智校园手机号");
@@ -238,8 +250,22 @@ public class HotWaterActivity extends Activity {
     private void handleLoginResult(HotWaterApi.LoginResult result) {
         busy = false;
         if (result.ok) {
+            if (hasUnfinishedOrder() && !config.telephone.equals(result.config.telephone)) {
+                Toast.makeText(this, "当前账号仍有未确认结束的用水订单，请先关水再换账号",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            // 同一手机号重新登录只轮换凭据，不应丢掉设备绑定和活动订单。
+            if (config.telephone.equals(result.config.telephone)) {
+                result.config.snCode = config.snCode;
+                result.config.macAddress = config.macAddress;
+            }
+            generation++;
             config = result.config;
             store.save(config);
+            syncConfigViews();
+            currentAction = HotWaterRepository.Action.NONE;
+            toggleButton.setEnabled(false);
             Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show();
             refresh();
         } else {
@@ -357,6 +383,15 @@ public class HotWaterActivity extends Activity {
      * {@code /device/info/mac} 返回了数据，才说明设备真实存在且当前账号可用。</p>
      */
     private void bindByCode(final String rawSn) {
+        if (busy) {
+            Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (hasUnfinishedOrder()) {
+            Toast.makeText(this, "当前设备仍有用水或关水待确认订单，请先完成关水再更换设备",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         final String sn = cn.ztu.campus.data.QrCodeParser.normalizeSnCode(rawSn);
         if (sn == null) {
             Toast.makeText(this, "设备码格式不对（应为 12 位十六进制）", Toast.LENGTH_LONG).show();
@@ -392,8 +427,12 @@ public class HotWaterActivity extends Activity {
                     return;
                 }
                 String name = cn.ztu.campus.data.HotWaterPolicy.deviceName(payload);
+                generation++;
                 config.snCode = authoritative;
                 store.saveDeviceCode(authoritative, name);
+                syncConfigViews();
+                currentAction = HotWaterRepository.Action.NONE;
+                toggleButton.setEnabled(false);
                 Toast.makeText(this, "已绑定：" + name, Toast.LENGTH_SHORT).show();
                 refresh();
             });
@@ -440,24 +479,25 @@ public class HotWaterActivity extends Activity {
     private void refresh() {
         if (!config.isComplete()) {
             balanceText.setText("余额：--");
-            statusText.setText("请先登录并绑定设备");
+            statusText.setText("状态：请先登录并绑定设备");
+            hintText.setText("");
+            currentAction = HotWaterRepository.Action.NONE;
             toggleButton.setEnabled(false);
             return;
         }
+        if (busy) return;
         runBusy("正在刷新…");
+        final int requestGeneration = generation;
+        final HotWaterConfig requestConfig = config;
+        final HotWaterRepository repository = repositoryFor(requestConfig);
         worker.execute(() -> {
-            final double balance = HotWaterApi.balance(config);
-            final JSONObject status = HotWaterApi.status(config);
-            final JSONObject device = HotWaterApi.deviceInfo(config);
+            final double balance = HotWaterApi.balance(requestConfig);
+            final HotWaterRepository.Result result = repository.refresh();
             ui.post(() -> {
+                if (requestGeneration != generation || isFinishing()) return;
                 busy = false;
                 balanceText.setText(balance >= 0 ? String.format("余额：¥%.2f", balance) : "余额：查询失败");
-                String state = describeDevice(device);
-                statusText.setText("状态：" + state);
-                boolean online = isOnline(device);
-                toggleButton.setEnabled(online);
-                toggleButton.setText(isUsing(status) ? "关热水" : "开热水");
-                if (!online) hintText.setText("设备离线或未连接");
+                applyResult(result);
             });
         });
     }
@@ -654,78 +694,87 @@ public class HotWaterActivity extends Activity {
         });
     }
 
-    /** 当前订单号：从服务端响应深度查找得到（源码用 store 持久化，这里内存缓存 + 启动时从 status 恢复）。 */
-    private String currentOrderNo = "";
-
-    /**
-     * 开/关热水，严格按源码 openLocked/closeLocked 的流程：
-     * 开阀：open → 深度查找 orderNo → 轮询 openResult（5 次 × 2 秒）→
-     *       确认 success + errorCode=0 + state=1 + result=0；
-     * 关阀：close(orderNo) → 轮询 closeResult（5 次 × 600ms）→ 确认后清订单号。
-     *
-     * <p>旧实现只发一次请求、把 data 当订单号，既拿不到正确 orderNo，
-     * 也不确认结果，表现就是「点了没反应」。</p>
-     */
+    /** 按钮显示与实际操作共用 Repository.Result.action，杜绝显示关水却走进开水分支。 */
     private void toggle() {
-        if (busy) return;
-        if (currentOrderNo.isEmpty()) {
-            runBusy("正在开热水…");
-            worker.execute(() -> {
-                try {
-                    JSONObject openResp = HotWaterApi.open(config);
-                    Object found = HotWaterApi.findNestedValue(openResp, "orderNo");
-                    String orderNo = found == null ? "" : String.valueOf(found).trim();
-                    boolean confirmed = false;
-                    for (int i = 0; i < 5; i++) {
-                        try { Thread.sleep(2000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                        JSONObject result = HotWaterApi.openResult(config, orderNo);
-                        if (result == null) continue;
-                        Object r = HotWaterApi.findNestedValue(result, "orderNo");
-                        if (orderNo.isEmpty() && r != null) orderNo = String.valueOf(r).trim();
-                        if (HotWaterApi.isOpenConfirmed(result, orderNo)) { confirmed = true; break; }
-                    }
-                    final String finalOrder = orderNo;
-                    final boolean ok = confirmed;
-                    ui.post(() -> {
-                        busy = false;
-                        if (!finalOrder.isEmpty()) currentOrderNo = finalOrder;
-                        if (ok && !finalOrder.isEmpty()) {
-                            Toast.makeText(this, "热水已打开", Toast.LENGTH_SHORT).show();
-                        } else {
-                            Toast.makeText(this,
-                                    finalOrder.isEmpty() ? "开阀失败：未拿到订单号" : "开阀请求已发送，但尚未确认，请刷新状态",
-                                    Toast.LENGTH_LONG).show();
-                        }
-                        refresh();
-                    });
-                } catch (Exception exc) {
-                    ui.post(() -> { busy = false; Toast.makeText(this, "开阀异常：" + exc.getMessage(), Toast.LENGTH_LONG).show(); refresh(); });
-                }
+        if (busy || currentAction == HotWaterRepository.Action.NONE) return;
+        final HotWaterRepository.Action action = currentAction;
+        final int requestGeneration = generation;
+        final HotWaterRepository repository = repositoryFor(config);
+        runBusy(action == HotWaterRepository.Action.CLOSE ? "正在关热水…" : "正在开热水…");
+        worker.execute(() -> {
+            HotWaterRepository.Result result = action == HotWaterRepository.Action.CLOSE
+                    ? repository.close() : repository.open();
+            ui.post(() -> {
+                if (requestGeneration != generation || isFinishing()) return;
+                busy = false;
+                balanceText.setText("余额：--");
+                applyResult(result);
+                Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
             });
+        });
+    }
+
+    private void applyResult(HotWaterRepository.Result result) {
+        currentAction = result.action;
+        statusText.setText("状态：" + result.message);
+        toggleButton.setEnabled(result.action != HotWaterRepository.Action.NONE);
+        if (result.action == HotWaterRepository.Action.CLOSE) {
+            toggleButton.setText(result.state == HotWaterRepository.State.CLOSE_PENDING
+                    ? "重试关热水" : "关热水");
+        } else if (result.action == HotWaterRepository.Action.OPEN) {
+            toggleButton.setText("开热水");
         } else {
-            runBusy("正在关热水…");
-            final String order = currentOrderNo;
-            worker.execute(() -> {
-                try {
-                    JSONObject closeResp = HotWaterApi.close(config, order);
-                    boolean confirmed = closeResp != null && closeResp.optBoolean("success", false);
-                    for (int i = 0; i < 5 && !confirmed; i++) {
-                        try { Thread.sleep(600); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                        JSONObject r = HotWaterApi.closeResult(config, order);
-                        if (r != null && r.optBoolean("success", false)) { confirmed = true; break; }
-                    }
-                    final boolean ok = confirmed;
-                    ui.post(() -> {
-                        busy = false;
-                        currentOrderNo = "";
-                        Toast.makeText(this, ok ? "热水已关闭" : "关阀请求已发送，请刷新确认", Toast.LENGTH_SHORT).show();
-                        refresh();
-                    });
-                } catch (Exception exc) {
-                    ui.post(() -> { busy = false; Toast.makeText(this, "关阀异常：" + exc.getMessage(), Toast.LENGTH_LONG).show(); refresh(); });
-                }
-            });
+            toggleButton.setText("暂不可操作");
         }
+        if (result.state == HotWaterRepository.State.SETTLING) {
+            hintText.setText("关水已确认；金额未返回时显示待同步，不会按 0 元处理");
+        } else if (result.state == HotWaterRepository.State.OPEN_PENDING) {
+            hintText.setText("订单已保存。无论是否收到确认，都保留关热水入口");
+        } else if (result.state == HotWaterRepository.State.CLOSE_PENDING) {
+            hintText.setText("请勿重复开水；可重试关热水或稍后刷新");
+        } else {
+            hintText.setText("");
+        }
+    }
+
+    private HotWaterRepository repositoryFor(final HotWaterConfig target) {
+        return new HotWaterRepository(target, new HotWaterSessionStore(this, target),
+                new HotWaterRepository.Remote() {
+                    @Override public JSONObject status(HotWaterConfig c) { return HotWaterApi.status(c); }
+                    @Override public JSONObject open(HotWaterConfig c) { return HotWaterApi.open(c); }
+                    @Override public JSONObject openResult(HotWaterConfig c, String orderNo) {
+                        return HotWaterApi.openResult(c, orderNo);
+                    }
+                    @Override public JSONObject close(HotWaterConfig c, String orderNo) {
+                        return HotWaterApi.close(c, orderNo);
+                    }
+                    @Override public JSONObject closeResult(HotWaterConfig c, String orderNo) {
+                        return HotWaterApi.closeResult(c, orderNo);
+                    }
+                    @Override public JSONObject consumeResult(HotWaterConfig c, String orderNo) {
+                        return HotWaterApi.consumeResult(c, orderNo);
+                    }
+                });
+    }
+
+    private void syncConfigViews() {
+        accountTitle.setText(config.isLoggedIn()
+                ? "已登录 · " + mask(config.telephone) : "未登录趣智校园");
+        loginButton.setText(config.isLoggedIn() ? "重新登录" : "登录趣智校园");
+        deviceCodeText.setText(config.snCode.isEmpty()
+                ? "未绑定设备：扫设备上的二维码，或用「附近设备」自动发现"
+                : "设备码 " + cn.ztu.campus.data.QrCodeParser.formatForDisplay(config.snCode));
+        scanButton.setText(config.snCode.isEmpty() ? "扫码绑定设备" : "扫码更换设备");
+    }
+
+    private boolean hasUnfinishedOrder() {
+        if (config == null || !config.isLoggedIn()) return false;
+        HotWaterSessionStore sessions = new HotWaterSessionStore(this, config);
+        if (!sessions.loadOrderNo().isEmpty()) return true;
+        for (HotWaterRepository.PendingSettlement pending : sessions.loadPendingSettlements()) {
+            if (!pending.closeConfirmed) return true;
+        }
+        return false;
     }
 
     private boolean busy;
@@ -735,29 +784,6 @@ public class HotWaterActivity extends Activity {
         if (busy) return;
         busy = true;
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-    }
-
-    private String describeDevice(JSONObject device) {
-        if (device == null) return "查询失败";
-        JSONObject data = device.optJSONObject("data");
-        if (data == null) return "查询失败";
-        String state = data.optString("state", data.optString("status", ""));
-        return state.isEmpty() ? "未知" : state;
-    }
-
-    private boolean isOnline(JSONObject device) {
-        if (device == null) return false;
-        JSONObject data = device.optJSONObject("data");
-        if (data == null) return false;
-        String state = data.optString("state", data.optString("status", ""));
-        return state.contains("在线") || state.contains("空闲") || state.contains("已连接") || state.contains("online");
-    }
-
-    private boolean isUsing(JSONObject status) {
-        if (status == null) return false;
-        JSONObject data = status.optJSONObject("data");
-        if (data == null) return false;
-        return data.optBoolean("using", false) || data.has("orderNo");
     }
 
     /* ---- 响应解析工具（严格对齐源码 QzxyLoginProtocol / ServerBillParser / ServerMessageParser）---- */
@@ -812,6 +838,7 @@ public class HotWaterActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        generation++;
         if (nearby != null) { nearby.stop(); nearby = null; }
         worker.shutdownNow();
     }

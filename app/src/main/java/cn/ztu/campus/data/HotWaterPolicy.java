@@ -3,6 +3,11 @@ package cn.ztu.campus.data;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Iterator;
+import java.util.Locale;
+
 /**
  * 热水响应解析策略（纯逻辑，依赖 org.json，可 JVM 单测）。
  *
@@ -35,6 +40,133 @@ public final class HotWaterPolicy {
             if (msg.isEmpty()) msg = text(json, "msg");
             if (msg.isEmpty()) msg = "趣智校园请求被拒绝";
             return hasCode && code != 0 ? msg + "（错误码 " + code + "）" : msg;
+        }
+        return null;
+    }
+
+    /** 请求已被服务端受理；closeOrder 的受理不等于设备已经确认关水。 */
+    public static boolean isAccepted(JSONObject json) {
+        if (json == null || !json.optBoolean("success", false)) return false;
+        return !json.has("errorCode") || json.isNull("errorCode")
+                || json.optInt("errorCode", -1) == 0;
+    }
+
+    /** 结果查询的明确成功判据：success=true 且 errorCode=0。 */
+    public static boolean isConfirmed(JSONObject json) {
+        return json != null && json.optBoolean("success", false)
+                && json.has("errorCode") && !json.isNull("errorCode")
+                && json.optInt("errorCode", -1) == 0;
+    }
+
+    /** 从任意嵌套层级取订单号，空值统一归一为字符串空串。 */
+    public static String orderNo(JSONObject json) {
+        Object value = findNested(json, "orderNo");
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    /** 开水结果必须匹配订单号，并且 state=1、result=0。 */
+    public static boolean isOpenConfirmed(JSONObject json, String expectedOrderNo) {
+        if (!isConfirmed(json)) return false;
+        JSONObject data = json.optJSONObject("data");
+        if (data == null) return false;
+        String actual = text(data, "orderNo");
+        if (actual.isEmpty()) return false;
+        if (expectedOrderNo != null && !expectedOrderNo.isEmpty()
+                && !expectedOrderNo.equals(actual)) return false;
+        return data.has("state") && !data.isNull("state")
+                && data.optInt("state", Integer.MIN_VALUE) == 1
+                && data.has("result") && !data.isNull("result")
+                && data.optInt("result", Integer.MIN_VALUE) == 0;
+    }
+
+    /** 307 且 isOwner=false 才是他人占用；isOwner=true 仍可能是自己的订单。 */
+    public static boolean isBusyByOther(JSONObject json) {
+        if (json == null || json.optInt("errorCode", -1) != 307) return false;
+        JSONObject data = json.optJSONObject("data");
+        if (data != null && data.has("isOwner") && !data.isNull("isOwner")) {
+            return !data.optBoolean("isOwner", true);
+        }
+        return text(json, "errorMessage").contains("设备正在使用");
+    }
+
+    /** 306、明确离线文案，或服务端在线字段明确为 false。 */
+    public static boolean isOffline(JSONObject json) {
+        if (json == null) return false;
+        String message = text(json, "errorMessage");
+        if (json.optInt("errorCode", -1) == 306
+                || message.contains("设备不在线") || message.contains("设备离线")) return true;
+        Boolean online = reportedOnline(json);
+        return online != null && !online;
+    }
+
+    /**
+     * 消费结果金额。带 Str 后缀的字段单位是元；不带 Str 的字段按源码是毫元。
+     * 返回 null 表示尚未结算或字段无法识别；0 是有效的零消费结果。
+     */
+    public static Double consumptionYuan(JSONObject json) {
+        if (!isConfirmed(json)) return null;
+        Double formatted = firstNumber(json, true,
+                "consumeMoneyStr", "consumptionMoneyStr", "actualConsumeMoneyStr",
+                "actualMoneyStr", "useMoneyStr", "costMoneyStr");
+        Double milli = firstNumber(json, false,
+                "consumeMoney", "consumptionMoney", "actualConsumeMoney",
+                "actualMoney", "useMoney", "costMoney");
+        Double value = formatted != null && formatted > 0 ? formatted
+                : milli != null && milli > 0 ? milli
+                : formatted != null ? formatted : milli;
+        if (value == null || !Double.isFinite(value) || value < 0) return null;
+        return BigDecimal.valueOf(value).setScale(3, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private static Boolean reportedOnline(JSONObject json) {
+        String[] keys = {"isOnline", "online", "deviceOnline", "onlineStatus", "tcpDeviceOnline"};
+        for (String key : keys) {
+            Object value = findNested(json, key);
+            if (value == null) continue;
+            if (value instanceof Boolean) return (Boolean) value;
+            if (value instanceof Number) return ((Number) value).intValue() != 0;
+            String text = String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+            if (text.equals("online") || text.equals("connected")
+                    || text.equals("true") || text.equals("1")) return true;
+            if (text.equals("offline") || text.equals("disconnected")
+                    || text.equals("false") || text.equals("0")) return false;
+        }
+        return null;
+    }
+
+    private static Double firstNumber(JSONObject json, boolean yuan, String... keys) {
+        for (String key : keys) {
+            Object raw = findNested(json, key);
+            if (raw == null) continue;
+            try {
+                String value = String.valueOf(raw).trim().replace("¥", "").replace(",", "");
+                if (value.isEmpty()) continue;
+                BigDecimal number = new BigDecimal(value);
+                if (!yuan) number = number.movePointLeft(3);
+                double result = number.setScale(3, RoundingMode.HALF_UP).doubleValue();
+                if (Double.isFinite(result)) return result;
+            } catch (Exception ignored) {
+                // 继续尝试其它兼容字段；全都无法识别时返回 null。
+            }
+        }
+        return null;
+    }
+
+    private static Object findNested(Object value, String key) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            if (object.has(key) && !object.isNull(key)) return object.opt(key);
+            Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                Object found = findNested(object.opt(keys.next()), key);
+                if (found != null) return found;
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                Object found = findNested(array.opt(i), key);
+                if (found != null) return found;
+            }
         }
         return null;
     }

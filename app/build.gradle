@@ -10,8 +10,8 @@ android {
         applicationId 'cn.ztu.campus'
         minSdk 26
         targetSdk 35
-        versionCode 52
-        versionName '1.9.21'
+        versionCode 53
+        versionName '1.9.22'
         // 更新检查默认使用本项目公开仓库；命令行 -PupdateOwner=xxx 或 local.properties 可覆盖。
         // 不要再默认成占位符，否则更新检查会被禁用，R8 还会删掉整个更新模块。
         // local.properties 已在 .gitignore，适合 fork 后覆盖自己的坐标。

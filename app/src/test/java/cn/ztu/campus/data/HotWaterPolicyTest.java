@@ -172,6 +172,42 @@ public class HotWaterPolicyTest {
         assertEquals("三楼热水器", HotWaterPolicy.deviceName(obj("{\"deviceName\":\"三楼热水器\"}")));
     }
 
+    @Test
+    public void busyByOtherRequiresOwnerFalse() {
+        assertTrue(HotWaterPolicy.isBusyByOther(obj(
+                "{\"success\":false,\"errorCode\":307,\"data\":{\"isOwner\":false}}")));
+        assertTrue(!HotWaterPolicy.isBusyByOther(obj(
+                "{\"success\":false,\"errorCode\":307,\"data\":{\"isOwner\":true}}")));
+    }
+
+    @Test
+    public void offlineUsesErrorCodeAndReportedState() {
+        assertTrue(HotWaterPolicy.isOffline(obj("{\"success\":false,\"errorCode\":306}")));
+        assertTrue(HotWaterPolicy.isOffline(obj("{\"success\":true,\"data\":{\"isOnline\":false}}")));
+        assertTrue(!HotWaterPolicy.isOffline(obj("{\"success\":true,\"data\":{\"isOnline\":true}}")));
+    }
+
+    @Test
+    public void openConfirmationMustMatchOrderAndState() {
+        assertTrue(HotWaterPolicy.isOpenConfirmed(obj("{\"success\":true,\"errorCode\":0,"
+                + "\"data\":{\"orderNo\":\"A\",\"state\":1,\"result\":0}}"), "A"));
+        assertTrue(!HotWaterPolicy.isOpenConfirmed(obj("{\"success\":true,\"errorCode\":0,"
+                + "\"data\":{\"orderNo\":\"B\",\"state\":1,\"result\":0}}"), "A"));
+        assertTrue(!HotWaterPolicy.isOpenConfirmed(obj("{\"success\":true,"
+                + "\"data\":{\"orderNo\":\"A\",\"state\":1,\"result\":0}}"), "A"));
+    }
+
+    @Test
+    public void consumptionSupportsYuanMilliYuanAndZero() {
+        assertEquals(0.35, HotWaterPolicy.consumptionYuan(obj("{\"success\":true,"
+                + "\"errorCode\":0,\"data\":{\"consumeMoneyStr\":\"0.35\"}}")), 0.0001);
+        assertEquals(1.25, HotWaterPolicy.consumptionYuan(obj("{\"success\":true,"
+                + "\"errorCode\":0,\"data\":{\"consumeMoney\":1250}}")), 0.0001);
+        assertEquals(0.0, HotWaterPolicy.consumptionYuan(obj("{\"success\":true,"
+                + "\"errorCode\":0,\"data\":{\"consumeMoneyStr\":\"0\"}}")), 0.0001);
+        assertNull(HotWaterPolicy.consumptionYuan(obj("{\"success\":true,\"errorCode\":0,\"data\":{}}")));
+    }
+
     /* ---------------- 工具 ---------------- */
 
     private static JSONObject obj(String json) {
