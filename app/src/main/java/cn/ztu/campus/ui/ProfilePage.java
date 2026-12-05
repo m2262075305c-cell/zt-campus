@@ -103,7 +103,8 @@ public class ProfilePage implements Page {
             addAction(support, actionRow("高级设置与诊断", "仅在连接异常或需要排查时使用",
                     this::openApiSettings));
         }
-        addAction(support, actionRow("隐私与数据说明", "查看本地存储内容和权限用途", this::showPrivacy));
+        addAction(support, actionRow("隐私政策", "信息处理、设备权限与第三方 SDK", this::showPrivacy));
+        addAction(support, actionRow("用户使用协议", "服务规则、热水设备与充值说明", this::showUserAgreement));
         addAction(support, actionRow("检查更新", "当前版本 " + BuildConfig.VERSION_NAME,
                 this::checkUpdateManually));
         addAction(support, actionRow("关于昭院通", "版本 " + BuildConfig.VERSION_NAME + " · 独立开发",
@@ -382,13 +383,17 @@ public class ProfilePage implements Page {
     /** 重置所有数据：清空本地与缓存，并退出登录。 */
     private void confirmResetAll() {
         AlertDialog resetDialog = new AlertDialog.Builder(activity).setTitle("重置所有数据")
-                .setMessage("会删除全部本地数据（自定义课程、偏好、提醒、已同步缓存）并退出登录。"
+                .setMessage("会删除全部本地数据（自定义课程、偏好、提醒、已同步缓存、"
+                        + "热水账号、设备绑定和本地订单状态）并退出登录。\n\n"
+                        + "重置不会关闭真实水阀或撤销订单；如有正在使用的热水，请先完成关水。"
                         + "此操作不可撤销。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("重置", (dialog, which) -> {
                     cn.ztu.campus.net.ApiConfig cfg = new cn.ztu.campus.net.ApiConfig(activity);
                     cfg.clearSession();
                     cn.ztu.campus.net.JwxtClient.logout();
+                    new cn.ztu.campus.data.HotWaterStore(activity).clear();
+                    cn.ztu.campus.data.HotWaterSessionStore.clearAll(activity);
                     Identity.clear(activity);
                     store.wipeAll();
                     repository.clearRemoteCache();
@@ -419,10 +424,11 @@ public class ProfilePage implements Page {
     }
 
     private void showPrivacy() {
-        dialog("隐私与数据说明", "本地保存内容\n• 自定义课程\n• 从学校接口同步的课表、成绩、身份缓存\n"
-                + "• 周末显示偏好\n• 考试提醒 ID\n\n权限用途\n• 通知：显示考试提醒。\n"
-                + "• 网络：访问学校教务系统与移动平台接口。\n\n"
-                + "本应用不申请通讯录、定位、相机、麦克风或外部存储权限，也不保存教务密码。");
+        AgreementDialog.showPrivacy(activity);
+    }
+
+    private void showUserAgreement() {
+        AgreementDialog.showUserAgreement(activity);
     }
 
     // ───────────────────────── 更新检查（1.9.14） ─────────────────────────

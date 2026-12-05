@@ -59,7 +59,7 @@ public class LoginActivity extends Activity {
     private boolean running;
 
     /** 已同意的协议版本号；条款正文有实质变更时递增，用户需重新勾选。 */
-    private static final int AGREEMENT_VERSION = 1;
+    private static final int AGREEMENT_VERSION = 2;
     private static final String KEY_AGREEMENT = "agreement_version";
 
     @Override
@@ -203,38 +203,11 @@ public class LoginActivity extends Activity {
     }
 
     private void showPrivacyPolicy() {
-        showAgreement("隐私政策", "agreement/privacy-policy.txt");
+        AgreementDialog.showPrivacy(this);
     }
 
     private void showUserAgreement() {
-        showAgreement("用户使用协议", "agreement/user-agreement.txt");
-    }
-
-    private void showAgreement(String title, String asset) {
-        TextView text = Ui.text(this, readAsset(asset), 14, Ui.TEXT);
-        text.setTextIsSelectable(true);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(text);
-        new android.app.AlertDialog.Builder(this).setTitle(title).setView(scroll)
-                .setPositiveButton("我知道了", null).show();
-    }
-
-    /** 读取 assets 里的协议正文（UTF-8）。协议是长文本，放 assets 而不是 dex 字符串表。 */
-    private String readAsset(String name) {
-        try {
-            java.io.InputStream in = getAssets().open(name);
-            try {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                return out.toString("UTF-8");
-            } finally {
-                in.close();
-            }
-        } catch (Exception e) {
-            return "协议正文加载失败，请稍后重试。";
-        }
+        AgreementDialog.showUserAgreement(this);
     }
 
     // ───────────────────────── 表单 ─────────────────────────

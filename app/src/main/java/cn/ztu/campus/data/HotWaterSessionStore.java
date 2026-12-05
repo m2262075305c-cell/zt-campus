@@ -21,6 +21,14 @@ public final class HotWaterSessionStore implements HotWaterRepository.Store {
     private final SharedPreferences prefs;
     private final String prefix;
 
+    /** 用户明确选择“重置所有数据”时清除全部账号和设备的本地订单状态。 */
+    public static void clearAll(Context context) {
+        synchronized (LOCK) {
+            context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().clear().commit();
+        }
+    }
+
     public HotWaterSessionStore(Context context, HotWaterConfig config) {
         prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String sn = config.snCode == null ? "" : config.snCode.trim().toUpperCase(java.util.Locale.ROOT);
