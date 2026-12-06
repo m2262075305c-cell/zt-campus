@@ -25,9 +25,8 @@ import java.util.Locale;
  * 所以它是「提高门槛」，不是「绝对防护」。配合 R8 混淆 + 字符串加密，
  * 让「改一个判断就过」变成「得先找到这段逻辑」。
  *
- * 策略：只**警告并记录**，不直接杀进程。
- * 理由：万一将来换签名证书忘了更新这里，直接闪退会让所有用户打不开 App（有过先例的灾难）。
- * 所以检测失败时把结论暴露给上层，由调用方决定要不要硬拦。
+ * 策略：本类只提供证书事实与比对结果。1.9.25 起由 RuntimeProtection 在正式版
+ * 启动和敏感操作前硬阻断；debug 构建保留正常调试能力。
  */
 public final class IntegrityGuard {
     private static final String TAG = "ZTC-Integrity";
@@ -87,12 +86,11 @@ public final class IntegrityGuard {
     /**
      * 签名是否与发布证书一致。
      *
-     * debug 包也用同一把发布密钥（见 build.gradle），所以这里不区分 buildType。
-     * 取不到签名时返回 true（宁可放过也不要因为 ROM 差异把正常用户判成篡改）。
+     * debug 包也用同一把发布密钥（见 build.gradle）。正式版取不到签名不能视为通过。
      */
     public static boolean signatureValid(Context context) {
         String actual = actual(context);
-        if (actual.isEmpty()) return true;
+        if (actual.isEmpty()) return cn.ztu.campus.BuildConfig.DEBUG;
         boolean ok = expected().equalsIgnoreCase(actual);
         if (!ok) {
             Log.w(TAG, "签名不一致：apk=" + actual);

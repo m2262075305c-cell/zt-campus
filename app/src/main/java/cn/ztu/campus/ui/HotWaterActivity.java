@@ -55,7 +55,10 @@ public class HotWaterActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         Ui.init(this);
+        // 本页包含热水密码弹窗、余额、设备码与订单状态，禁止截屏/录屏。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         store = new HotWaterStore(this);
         config = store.load();
 
@@ -679,6 +682,7 @@ public class HotWaterActivity extends Activity {
 
     /** 按钮显示与实际操作共用 Repository.Result.action，杜绝显示关水却走进开水分支。 */
     private void toggle() {
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         if (busy || currentAction == HotWaterRepository.Action.NONE) return;
         final HotWaterRepository.Action action = currentAction;
         final int requestGeneration = generation;

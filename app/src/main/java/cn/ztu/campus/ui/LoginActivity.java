@@ -65,6 +65,7 @@ public class LoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         Ui.init(this);
         // 1.9.5：登录页禁止截屏/录屏投屏。本页有明文学号密码，
         // 截屏会被系统相册长期保留，录屏/投屏则等于当场广播。
@@ -227,6 +228,7 @@ public class LoginActivity extends Activity {
 
     private void loginAndSync() {
         if (running) return;
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         if (!agreement.isChecked()) {
             Toast.makeText(this, "请先阅读并勾选《隐私政策》和《用户使用协议》", Toast.LENGTH_SHORT).show();
             return;

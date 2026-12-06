@@ -55,11 +55,11 @@ import java.util.zip.ZipFile;
  * </pre>
  * 签名对象 = 上述文本（不含 sig 文件）的 UTF-8 字节；算法 SHA256withRSA。
  *
- * <h3>失败策略：分级</h3>
- * 与 1.9.6/1.9.7 一致，**不静默闪退**。但这里比签名校验更严格：
+ * <h3>失败策略：正式版闭环</h3>
  * <ul>
- *   <li>清单缺失 → 视为「未配置」，跳过（开发构建、旧包兼容）；</li>
- *   <li>清单存在但验签失败 / dex 不符 → **判定篡改**，与签名失败同等级提示。</li>
+ *   <li>debug 构建跳过，保留正常开发调试；</li>
+ *   <li>正式版必须同时通过签名、清单验签、版本绑定和 dex 指纹校验；</li>
+ *   <li>缺失、读取失败或内容不符均不算通过，由 RuntimeProtection 阻止敏感功能。</li>
  * </ul>
  */
 public final class ReleaseManifest {
@@ -106,13 +106,16 @@ public final class ReleaseManifest {
     /** 校验结论。 */
     public static final class Result {
         public final boolean ok;
+        /** 只有验签、版本绑定和实际 dex 比对全部成功才为 true。 */
+        public final boolean verified;
         /** 人话结论，可直接显示。 */
         public final String message;
         /** 是否需要当成「被篡改」来提示；清单缺失时为 false（跳过）。 */
         public final boolean tampered;
 
-        Result(boolean ok, boolean tampered, String message) {
+        Result(boolean ok, boolean verified, boolean tampered, String message) {
             this.ok = ok;
+            this.verified = verified;
             this.tampered = tampered;
             this.message = message;
         }
@@ -133,12 +136,12 @@ public final class ReleaseManifest {
     /**
      * 校验发布清单。
      *
-     * @return 结论；调用方按 {@link Result#tampered} 决定要不要提示
+     * @return 结论；正式版门禁必须检查 {@link Result#verified}
      */
     public static Result verify(Context context) {
         if (isDebugBuild()) {
             // debug 变体不参与：清单只对 release 的 dex 指纹有意义。
-            return new Result(true, false, "debug 构建，跳过发布清单校验");
+            return new Result(true, false, false, "debug 构建，跳过发布清单校验");
         }
         String manifest;
         byte[] signature;
@@ -146,15 +149,15 @@ public final class ReleaseManifest {
             manifest = readAsset(context, MANIFEST_ASSET);
             signature = readAssetBytes(context, SIGNATURE_ASSET);
         } catch (Exception exc) {
-            // 没有清单 = 这个包不是走清单流程构建的。跳过，不判篡改。
-            return new Result(true, false, "无发布清单，跳过 dex 校验");
+            // 正式版读取失败不能视为通过；debug 分支已在上方返回。
+            return new Result(false, false, false, "缺少发布清单");
         }
         if (manifest == null || manifest.trim().isEmpty()) {
-            return new Result(true, false, "发布清单为空，跳过 dex 校验");
+            return new Result(false, false, true, "发布清单为空");
         }
         if (signature == null || signature.length == 0) {
             // 有清单没签名：构建流程出错，按篡改处理（宁可严格）
-            return new Result(false, true, "发布清单缺少签名");
+            return new Result(false, false, true, "发布清单缺少签名");
         }
 
         // 1) 验签
@@ -162,28 +165,40 @@ public final class ReleaseManifest {
                 signature);
         if (verifyError != null) {
             Log.w(TAG, "清单验签失败：" + verifyError);
-            return new Result(false, true, "发布清单签名无效（清单不是官方签发）");
+            return new Result(false, false, true, "发布清单签名无效（清单不是官方签发）");
         }
 
         // 2) 取清单里记录的期望指纹
         String expected = valueOf(manifest, "sha256-0");
         if (expected == null || expected.length() != 64) {
-            return new Result(false, true, "发布清单格式异常（缺少 sha256-0）");
+            return new Result(false, false, true, "发布清单格式异常（缺少 sha256-0）");
         }
 
-        // 3) 取实际 APK 里 classes.dex 的指纹
+        // 3) 防止把旧版或其它包的「dex + 合法清单」混进当前安装包。
+        String manifestPackage = valueOf(manifest, "package");
+        String manifestCode = valueOf(manifest, "versionCode");
+        String manifestName = valueOf(manifest, "versionName");
+        String dexCount = valueOf(manifest, "dex-count");
+        String dexName = valueOf(manifest, "dex-0");
+        if (!context.getPackageName().equals(manifestPackage)
+                || !String.valueOf(cn.ztu.campus.BuildConfig.VERSION_CODE).equals(manifestCode)
+                || !cn.ztu.campus.BuildConfig.VERSION_NAME.equals(manifestName)
+                || !"1".equals(dexCount) || !"classes.dex".equals(dexName)) {
+            return new Result(false, false, true, "发布清单与当前应用版本不一致");
+        }
+
+        // 4) 取实际 APK 里 classes.dex 的指纹
         String actual = dexSha256(context);
         if (actual == null || actual.isEmpty()) {
-            // 读不到（部分 ROM 限制）：跳过而不是判篡改
-            return new Result(true, false, "无法读取 dex，跳过校验");
+            return new Result(false, false, true, "无法读取 dex，完整性校验未完成");
         }
 
-        // 4) 比对
+        // 5) 比对
         if (!expected.equalsIgnoreCase(actual)) {
             Log.w(TAG, "dex 与清单不符：expect=" + expected + " actual=" + actual);
-            return new Result(false, true, "程序体与官方发布不一致（dex 被修改过）");
+            return new Result(false, false, true, "程序体与官方发布不一致（dex 被修改过）");
         }
-        return new Result(true, false, "发布清单校验通过");
+        return new Result(true, true, false, "发布清单校验通过");
     }
 
     /** 给诊断页的简短结论。 */

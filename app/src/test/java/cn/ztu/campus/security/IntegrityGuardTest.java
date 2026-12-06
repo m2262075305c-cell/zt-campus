@@ -45,10 +45,9 @@ public class IntegrityGuardTest {
     }
 
     @Test
-    public void emptyFingerprintMeansSkipNotFail() {
-        // 取不到签名（部分 ROM 限制）时按「放过」处理，否则正常用户会被误伤
+    public void emptyFingerprintDoesNotMatchReleaseCertificate() {
+        // 正式版不能把读取失败当成通过；具体门禁由 ProtectionPolicy 覆盖。
         String actual = "";
-        boolean ok = actual.isEmpty() || EXPECTED.equalsIgnoreCase(actual);
-        assertTrue(ok);
+        assertFalse(EXPECTED.equalsIgnoreCase(actual));
     }
 }

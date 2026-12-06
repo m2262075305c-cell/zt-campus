@@ -21,6 +21,8 @@ import cn.ztu.campus.ui.SchedulePage;
 import cn.ztu.campus.ui.Ui;
 
 public class MainActivity extends Activity {
+    /** 品牌开屏的总时长；安全校验与页面准备仍在同一窗口内完成。 */
+    private static final long STARTUP_MIN_MS = 2000L;
     /** 启动自动同步的最小间隔：30 分钟内反复切前后台不重复打学校接口。 */
     private static final long SYNC_TTL_MS = 30 * 60 * 1000L;
     /**
@@ -36,6 +38,8 @@ public class MainActivity extends Activity {
     private Page[] pages;
     private LinearLayout[] navItems;
     private int current = 0;
+    /** 启动动画期间暂缓生命周期里的登录门禁，避免一闪而过地连开两个页面。 */
+    private boolean initializing;
     /**
      * 登录门禁已经触发过（1.9.11）。触发后本 Activity 已 finish，
      * 后续生命周期回调必须先看它，避免对未构建的 pages 数组操作。
@@ -63,10 +67,26 @@ public class MainActivity extends Activity {
         // 配色固定浅色（玻璃质感需要浅底透光），构建视图前统一走一次入口。
         Ui.init(this);
         applySystemBars();
-        // 1.9.6：重打包检测。签名对不上说明这个 APK 不是我们签的（被改过再签）。
-        // 只在首次启动时确认一次，用户点「继续使用」后不再骚扰；不做静默闪退——
-        // 换证书忘了更新常量时那样会让所有人打不开 App。
-        checkIntegrityOnce();
+        initializing = true;
+        final long startedAt = android.os.SystemClock.uptimeMillis();
+        setContentView(new cn.ztu.campus.ui.StartupSplashView(this));
+        // 动画展示的同时完成正式版校验，仍是在接触账号、缓存与网络之前。
+        cn.ztu.campus.security.ProtectionPolicy.Result protection =
+                cn.ztu.campus.security.RuntimeProtection.inspect(this);
+        long remaining = Math.max(0L, STARTUP_MIN_MS
+                - (android.os.SystemClock.uptimeMillis() - startedAt));
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                () -> continueStartup(protection), remaining);
+    }
+
+    private void continueStartup(cn.ztu.campus.security.ProtectionPolicy.Result protection) {
+        if (isFinishing() || isDestroyed()) return;
+        initializing = false;
+        if (!protection.allowed) {
+            gated = true;
+            showSecurityBlocked(protection.message);
+            return;
+        }
         // 1.9.11：登录门禁。未登录不构建主界面（避免闪一下再跳），直接进登录页。
         if (!gateLoginIfNeeded()) return;
 
@@ -184,49 +204,26 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * 重打包提示（1.9.6）。
-     *
-     * 签名与发布证书不一致时弹一次窗，把「为什么可能是假的」讲清楚，
-     * 并允许用户继续（保留数据与功能）。只提示一次，用 prefs 记住。
-     */
-    private void checkIntegrityOnce() {
-        try {
-            // 两层校验，回答两个不同的问题：
-            //   1) 签名 —— 「这个包是不是我们签发的」（挡换签重打包）；
-            //   2) 发布清单 —— 「dex 内容是否与官方发布一致」（挡「拿 APK 私钥改 dex 再签」）。
-            //
-            // 第 2 层是 1.9.8 新增的方案一：清单由**独立密钥**签名，
-            // 所以只泄露 APK 私钥仍伪造不出有效清单；只泄露清单私钥则改过的 APK
-            // 签名又对不上。风险从单点变成两点（见 ReleaseManifest 类注释）。
-            //
-            // 1.9.7 试过「dex 校验自身哈希」，证明不成立（哈希不能包含自己），
-            // 已放弃；DexIntegrity 只保留作构建指纹记录，不参与判定。
-            boolean signatureOk = cn.ztu.campus.security.IntegrityGuard.signatureValid(this);
-            cn.ztu.campus.security.ReleaseManifest.Result manifest =
-                    cn.ztu.campus.security.ReleaseManifest.verify(this);
-            if (signatureOk && !manifest.tampered) return;
-            android.content.SharedPreferences ui =
-                    getSharedPreferences("zt_campus_ui", MODE_PRIVATE);
-            if (ui.getBoolean("integrity_ack", false)) return;
-            String reason = !signatureOk
-                    ? "安装包签名与官方发布不一致（不是我们签发的包）"
-                    : manifest.message;
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("安装包校验提示")
-                    .setMessage(reason + "\n\n"
-                            + "这个安装包经过了重新打包或修改\n\n"
-                            + "常见原因：从第三方渠道下载了所谓「增强版」\n\n"
-                            + "建议卸载后从官方渠道重新安装。"
-                            + "继续使用的话，账号密码仍会发往学校服务器，"
-                            + "但本 App 无法保证中间没有被插入其他行为。")
-                    .setPositiveButton("我知道了", (d, w) ->
-                            ui.edit().putBoolean("integrity_ack", true).apply())
-                    .setCancelable(false)
-                    .show();
-        } catch (Exception exc) {
-            android.util.Log.w("ZTC-Integrity", "校验流程异常：" + exc.getMessage());
-        }
+    /** 安全校验失败时只提供退出，不再允许用户绕过提示继续使用敏感功能。 */
+    private void showSecurityBlocked(String reason) {
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        LinearLayout layout = Ui.linear(this, true);
+        layout.setGravity(Gravity.CENTER);
+        int padding = Ui.dp(this, 30);
+        layout.setPadding(padding, padding, padding, padding);
+        layout.setBackground(Ui.pageBackground());
+        layout.addView(Ui.bold(this, "安全校验未通过", 23, Ui.RED));
+        TextView message = Ui.text(this,
+                (reason == null ? "安装包或运行环境未通过校验" : reason)
+                        + "\n\n请关闭调试工具，并从正式渠道重新安装最新版本。",
+                15, Ui.TEXT);
+        message.setGravity(Gravity.CENTER);
+        message.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 24));
+        layout.addView(message);
+        TextView exit = Ui.button(this, "退出应用");
+        exit.setOnClickListener(v -> finishAffinity());
+        layout.addView(exit);
+        setContentView(layout);
     }
 
     // ───────────────────────── 登录门禁（1.9.11） ─────────────────────────
@@ -479,6 +476,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (initializing) return;
         // 1.9.11：登录门禁。未登录不允许浏览任何页面；已登录才继续刷新。
         // gated 说明门禁已触发、Activity 正在 finish，pages 未构建。
         if (gated) return;

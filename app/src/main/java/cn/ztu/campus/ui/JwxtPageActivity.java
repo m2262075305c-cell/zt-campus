@@ -47,6 +47,8 @@ public class JwxtPageActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
+        WebView.setWebContentsDebuggingEnabled(cn.ztu.campus.BuildConfig.DEBUG);
         Ui.init(this);
 
         String path = getIntent().getStringExtra(EXTRA_PATH);
@@ -115,8 +117,14 @@ public class JwxtPageActivity extends Activity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setSupportZoom(true);
-        // 正方页面是 http 回跳，明文必须放行（network_security_config 已对 ztu.edu.cn 放行）
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setSaveFormData(false);
+        s.setGeolocationEnabled(false);
+        // 保留旧教务页必要的兼容性，但不再无条件放行所有混合内容。
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         web.setWebViewClient(new WebViewClient() {

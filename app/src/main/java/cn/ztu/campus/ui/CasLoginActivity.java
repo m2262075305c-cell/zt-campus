@@ -46,6 +46,8 @@ public class CasLoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
+        WebView.setWebContentsDebuggingEnabled(cn.ztu.campus.BuildConfig.DEBUG);
         // 统一走一次配色入口，再建视图。
         Ui.init(this);
         // 1.9.5：本页承载统一身份认证密码输入，禁止截屏/录屏/投屏。

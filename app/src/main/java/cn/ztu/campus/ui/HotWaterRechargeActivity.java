@@ -51,7 +51,10 @@ public class HotWaterRechargeActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         Ui.init(this);
+        // 充值页包含账户余额、金额与支付状态，禁止截屏/录屏。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         config = new HotWaterStore(this).load();
 
         LinearLayout root = Ui.linear(this, true);
@@ -226,6 +229,7 @@ public class HotWaterRechargeActivity extends Activity {
 
     private void startPayment(RechargePolicy.RechargePackage selected) {
         if (busy || selected.id != selectedId) return;
+        if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         busy = true;
         statusText.setText("正在创建充值订单…");
         updateControls();

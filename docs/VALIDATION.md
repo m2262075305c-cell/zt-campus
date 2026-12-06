@@ -3937,3 +3937,17 @@ selfcheck 的闹钟已 `cancel`、selfcheck 通知已 `cancelAll`、提醒提前
   dex 与签名发布清单均为 `80a16801e3480387ee2efab42a11ad72a211424d711d9a8ae978c72fa075cfc6`。
 - `tools/selftest/run.ps1`：`OK (204 tests)`。模拟器覆盖安装正式包成功，两份协议均实际打开核对，
   滚动与关闭正常，无 `AndroidRuntime` 崩溃。实体手机在构建后断开连接，本轮未安装到该手机。
+
+## 1.9.25 运行时加固与品牌开屏（2026-12-06）
+
+- 正式版启动必须通过签名、发布清单验签、版本绑定和 dex 摘要校验；缺失或读取失败不再默认放行。
+  登录、统一身份认证、热水和充值页加入运行时门禁，登录、开关水与支付前再次检查，调试构建保留开发路径。
+- 新增无额外依赖的 `StartupSplashView`：柔光位移、图标渐入和标题上浮，动画时长 1800 ms，
+  `MainActivity.STARTUP_MIN_MS=2000`，开屏至少展示 2 秒；校验失败时显示阻断页，正常包随后进入主页或登录页。
+- `tools/selftest/run.ps1`：`OK (212 tests)`；新增运行时保护纯逻辑测试，`git diff --check` 通过。
+- 正式包 `artifacts/ZTCampus-1.9.25.apk`，`versionCode=56 / versionName=1.9.25`；
+  dex 与签名发布清单均为 `bd73e44c60a63398977b38a5c9b3285b651b02ed965ea25a9cd8f10d12f2f687`，
+  APK SHA-256 为 `2D3BD40D8832D869DEF241807D8B566EB6C898399A1EC016AD03C7443BCB12D8`。
+- MuMu 覆盖安装成功，`firstInstallTime` 保持 `2026-12-04 18:28:49`，未卸载、未清除用户数据。
+  两轮冷启动截图确认品牌开屏中间帧及随后主页，正常签名包未被误拦；当前应用进程无 `AndroidRuntime` 崩溃。
+  模拟器系统准备时间不计入上述 2 秒动画窗口。本轮未触发真实付款或热水阀门操作。
