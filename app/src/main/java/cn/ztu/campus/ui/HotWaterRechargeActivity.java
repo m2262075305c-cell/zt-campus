@@ -74,7 +74,8 @@ public class HotWaterRechargeActivity extends Activity {
         body.addView(subtitle);
 
         LinearLayout account = Ui.card(this);
-        balanceText = Ui.bold(this, "余额：—", 22, Ui.TEXT);
+        account.addView(Ui.caption(this, "当前余额"));
+        balanceText = Ui.bold(this, "¥ —", 32, Ui.TEXT);
         account.addView(balanceText);
         noticeText = Ui.caption(this, "");
         noticeText.setPadding(0, Ui.dp(this, 8), 0, 0);
@@ -90,6 +91,9 @@ public class HotWaterRechargeActivity extends Activity {
         body.addView(statusText);
 
         payButton = Ui.button(this, "正在读取充值金额…");
+        payButton.setTextColor(Ui.PRIMARY);
+        payButton.setMinHeight(Ui.dp(this, 56));
+        payButton.setBackground(Ui.round(this, Ui.SURFACE, 24, Ui.BORDER, 1));
         payButton.setOnClickListener(v -> onPrimaryAction());
         body.addView(payButton);
         body.addView(Ui.space(this, 10));
@@ -301,7 +305,7 @@ public class HotWaterRechargeActivity extends Activity {
 
     private void showBalance(double balance) {
         balanceText.setText(balance >= 0
-                ? String.format(Locale.CHINA, "余额：¥%.2f", balance) : "余额：—");
+                ? String.format(Locale.CHINA, "¥ %.2f", balance) : "¥ —");
     }
 
     private void showNotice(String notice) {

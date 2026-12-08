@@ -15,6 +15,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -24,6 +26,7 @@ import org.json.JSONObject;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.Locale;
 
 import cn.ztu.campus.data.HotWaterRepository;
 import cn.ztu.campus.data.HotWaterSessionStore;
@@ -34,7 +37,7 @@ import cn.ztu.campus.net.HotWaterConfig;
 
 /**
  * 热水控制页：登录趣智校园 → 查余额/设备状态 → 开关热水。
- * 全程只用一个学号+密码登录；设备码扫码或手动输入。
+ * 使用趣智校园手机号和密码或验证码登录；设备码支持附近设备、扫码或手动输入。
  */
 public class HotWaterActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -42,13 +45,27 @@ public class HotWaterActivity extends Activity {
     private HotWaterStore store;
     private HotWaterConfig config;
     private TextView accountTitle;
+    private TextView settingsAccountText;
     private TextView loginButton;
     private TextView deviceCodeText;
-    private TextView scanButton;
+    private TextView settingsDeviceText;
+    private TextView connectionText;
+    private View connectionDot;
     private TextView balanceText;
     private TextView statusText;
     private TextView hintText;
-    private TextView toggleButton;
+    private HotWaterPowerButton toggleButton;
+    private ImageView refreshButton;
+    private View[] tabPages;
+    private LinearLayout[] dockItems;
+    private int currentTab;
+    private TextView billMonth;
+    private TextView billSummary;
+    private TextView billMeta;
+    private TextView billsStatus;
+    private LinearLayout billList;
+    private boolean billsLoaded;
+    private boolean powerBusy;
     private HotWaterRepository.Action currentAction = HotWaterRepository.Action.NONE;
     private int generation;
 
@@ -64,104 +81,320 @@ public class HotWaterActivity extends Activity {
 
         LinearLayout root = Ui.linear(this, true);
         root.setBackground(Ui.pageBackground());
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = Ui.linear(this, true);
         int pad = Ui.pagePadding(this);
-        body.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 24));
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout header = Ui.linear(this, true);
+        header.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 8));
+        LinearLayout headerActions = Ui.linear(this, false);
+        headerActions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = Ui.bold(this, "‹", 30, Ui.PRIMARY);
+        back.setGravity(Gravity.CENTER);
+        back.setContentDescription("返回");
+        back.setBackground(Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 38 : 18), 22));
+        back.setOnClickListener(v -> onBackPressed());
+        headerActions.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        headerActions.addView(Ui.space(this, 1), new LinearLayout.LayoutParams(0, 1, 1));
+        ImageView messages = circleButton(cn.ztu.campus.R.drawable.ic_hotwater_bell, "消息通知", false);
+        messages.setOnClickListener(v -> showMessages());
+        headerActions.addView(messages, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        header.addView(headerActions);
+        boolean compact = getResources().getDisplayMetrics().heightPixels
+                / getResources().getDisplayMetrics().density < 650f;
+        TextView title = Ui.bold(this, "趣智校园热水", compact ? 26 : 30, Ui.TEXT);
+        title.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
+        header.addView(title);
+        LinearLayout connection = Ui.linear(this, false);
+        connection.setGravity(Gravity.CENTER_VERTICAL);
+        connection.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        connectionDot = new View(this);
+        connection.addView(connectionDot, new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8)));
+        connectionText = Ui.bold(this, "未完成配置", 12, Ui.MUTED);
+        connectionText.setPadding(Ui.dp(this, 7), 0, 0, 0);
+        connection.addView(connectionText);
+        header.addView(connection, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(header);
+
+        FrameLayout content = new FrameLayout(this);
+        tabPages = new View[]{operationsPage(), billsPage(), settingsPage()};
+        for (View page : tabPages) content.addView(page);
+        root.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout dock = Ui.linear(this, false);
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        dock.setBackground(Ui.navigationBackground(this));
+        dock.setElevation(Ui.dp(this, 8));
+        dockItems = new LinearLayout[]{
+                dockItem(cn.ztu.campus.R.drawable.ic_hotwater_water, "用水", 0),
+                dockItem(cn.ztu.campus.R.drawable.ic_hotwater_bill, "账单", 1),
+                dockItem(cn.ztu.campus.R.drawable.ic_hotwater_settings, "设置", 2)
+        };
+        for (LinearLayout item : dockItems) {
+            dock.addView(item, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1));
+        }
+        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dockLp.setMargins(Ui.dp(this, 20), 0, Ui.dp(this, 20), Ui.dp(this, 12));
+        root.addView(dock, dockLp);
         setContentView(root);
+        syncConfigViews();
+        selectTab(0);
+        refresh();
+    }
 
-        body.addView(Ui.topBar(this, "热水", this::finish));
-        TextView subtitle = Ui.caption(this, "登录趣智校园账号，查询余额并控制热水设备。");
-        subtitle.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 16));
-        body.addView(subtitle);
+    private View operationsPage() {
+        boolean compact = getResources().getDisplayMetrics().heightPixels
+                / getResources().getDisplayMetrics().density < 650f;
+        LinearLayout body = Ui.linear(this, true);
+        LinearLayout balanceCard = Ui.card(this);
+        int cardPadding = Ui.dp(this, compact ? 14 : 18);
+        balanceCard.setPadding(cardPadding, cardPadding, cardPadding, cardPadding);
+        if (Ui.glassEnabled) {
+            balanceCard.setBackground(new GlassDrawable(Ui.dp(this, 24), Ui.dp(this, 1)));
+        }
 
-        // 账户卡
+        LinearLayout top = Ui.linear(this, false);
+        top.setGravity(Gravity.TOP);
+        LinearLayout balanceColumn = Ui.linear(this, true);
+        balanceColumn.addView(Ui.caption(this, "可用余额"));
+        balanceText = Ui.bold(this, "¥ --", compact ? 30 : 34, Ui.TEXT);
+        balanceText.setPadding(0, Ui.dp(this, 2), 0, 0);
+        balanceColumn.addView(balanceText);
+        top.addView(balanceColumn, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView recharge = circleButton(cn.ztu.campus.R.drawable.ic_hotwater_wallet, "充值", true);
+        recharge.setOnClickListener(v -> showRecharge());
+        top.addView(recharge, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        refreshButton = circleButton(cn.ztu.campus.R.drawable.ic_hotwater_refresh, "刷新余额", false);
+        refreshButton.setOnClickListener(v -> refresh());
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+        refreshLp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        top.addView(refreshButton, refreshLp);
+        balanceCard.addView(top);
+
+        statusText = Ui.text(this, "请先登录并绑定设备", 11, Ui.TEXT);
+        statusText.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.setMargins(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
+        balanceCard.addView(statusText, statusLp);
+
+        LinearLayout deviceRow = Ui.linear(this, false);
+        deviceRow.setGravity(Gravity.CENTER_VERTICAL);
+        deviceCodeText = Ui.text(this, "设备：—", 12, Ui.MUTED);
+        deviceRow.addView(deviceCodeText, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView switchDevice = Ui.pill(this, "切换设备",
+                Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 48 : 24), Ui.PRIMARY);
+        switchDevice.setOnClickListener(v -> showDevicePicker());
+        deviceRow.addView(switchDevice);
+        balanceCard.addView(deviceRow);
+        accountTitle = Ui.caption(this, "账号：未登录");
+        accountTitle.setPadding(0, Ui.dp(this, 8), 0, 0);
+        accountTitle.setOnClickListener(v -> {
+            if (config.isLoggedIn()) showAccount(); else showLogin();
+        });
+        balanceCard.addView(accountTitle);
+        body.addView(balanceCard);
+
+        FrameLayout powerArea = new FrameLayout(this);
+        toggleButton = new HotWaterPowerButton(this);
+        toggleButton.setOnClickListener(v -> toggle());
+        int powerSize = compact ? 172 : 236;
+        FrameLayout.LayoutParams powerLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, powerSize), Ui.dp(this, powerSize));
+        powerLp.gravity = Gravity.CENTER;
+        powerArea.addView(toggleButton, powerLp);
+        body.addView(powerArea, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 192 : 276)));
+        hintText = Ui.caption(this, "");
+        hintText.setGravity(Gravity.CENTER);
+        hintText.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        body.addView(hintText);
+        updatePowerButton();
+        return page(body);
+    }
+
+    private View billsPage() {
+        LinearLayout body = Ui.linear(this, true);
+        LinearLayout heading = Ui.linear(this, false);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(Ui.bold(this, "账单", 26, Ui.TEXT), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView reload = Ui.pill(this, "刷新", Ui.withAlpha(Ui.PRIMARY, 20), Ui.PRIMARY);
+        reload.setOnClickListener(v -> loadBills());
+        heading.addView(reload);
+        body.addView(heading);
+        billMonth = Ui.bold(this, "", 17, Ui.TEXT);
+        billMonth.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 8));
+        body.addView(billMonth);
+        LinearLayout summary = Ui.card(this);
+        summary.addView(Ui.caption(this, "本月消费"));
+        billSummary = Ui.bold(this, "¥ —", 30, Ui.TEXT);
+        billSummary.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        summary.addView(billSummary);
+        billMeta = Ui.caption(this, "消费笔数 —");
+        summary.addView(billMeta);
+        body.addView(summary);
+        billsStatus = Ui.caption(this, "进入账单页后自动查询本月记录");
+        billsStatus.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 8));
+        body.addView(billsStatus);
+        billList = Ui.linear(this, true);
+        body.addView(billList);
+        return page(body);
+    }
+
+    private View settingsPage() {
+        LinearLayout body = Ui.linear(this, true);
+        TextView title = Ui.bold(this, "设置", 26, Ui.TEXT);
+        title.setPadding(0, 0, 0, Ui.dp(this, 14));
+        body.addView(title);
+
         LinearLayout accountCard = Ui.card(this);
-        accountTitle = Ui.bold(this, config.isLoggedIn() ? "已登录 · " + mask(config.telephone) : "未登录趣智校园", 15, Ui.TEXT);
-        accountTitle.setPadding(0, 0, 0, Ui.dp(this, 8));
-        accountCard.addView(accountTitle);
-        loginButton = Ui.button(this, config.isLoggedIn() ? "重新登录" : "登录趣智校园");
+        accountCard.addView(Ui.bold(this, "趣智校园账号", 17, Ui.TEXT));
+        settingsAccountText = Ui.caption(this, "未登录");
+        settingsAccountText.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 12));
+        accountCard.addView(settingsAccountText);
+        loginButton = Ui.button(this, "登录趣智校园");
         loginButton.setOnClickListener(v -> showLogin());
         accountCard.addView(loginButton);
         body.addView(accountCard);
         body.addView(Ui.space(this, 12));
 
-        // 设备卡：扫码 / 附近蓝牙 / 手动输入 三条绑定路径
         LinearLayout deviceCard = Ui.card(this);
-        TextView deviceTitle = Ui.bold(this, "热水设备", 15, Ui.TEXT);
-        deviceTitle.setPadding(0, 0, 0, Ui.dp(this, 8));
-        deviceCard.addView(deviceTitle);
-        deviceCodeText = Ui.caption(this, config.snCode.isEmpty()
-                ? "未绑定设备：扫设备上的二维码，或用「附近设备」自动发现"
-                : "设备码 " + cn.ztu.campus.data.QrCodeParser.formatForDisplay(config.snCode));
-        deviceCodeText.setPadding(0, 0, 0, Ui.dp(this, 10));
-        deviceCard.addView(deviceCodeText);
-
-        // 主入口：扫码
-        scanButton = Ui.button(this, config.snCode.isEmpty() ? "扫码绑定设备" : "扫码更换设备");
-        scanButton.setOnClickListener(v -> startScan());
-        deviceCard.addView(scanButton);
-
-        // 次入口：附近设备（BLE）
-        TextView nearbyBtn = Ui.outlineButton(this, "搜索附近的热水器");
-        nearbyBtn.setOnClickListener(v -> startNearbyScan());
-        LinearLayout.LayoutParams nearLp = new LinearLayout.LayoutParams(
+        deviceCard.addView(Ui.bold(this, "设备绑定", 17, Ui.TEXT));
+        settingsDeviceText = Ui.caption(this, "未绑定设备");
+        settingsDeviceText.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 10));
+        deviceCard.addView(settingsDeviceText);
+        TextView nearby = Ui.button(this, "搜索附近设备");
+        nearby.setOnClickListener(v -> startNearbyScan());
+        deviceCard.addView(nearby);
+        TextView scan = Ui.outlineButton(this, "扫码绑定 / 更换设备");
+        scan.setOnClickListener(v -> startScan());
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nearLp.setMargins(0, Ui.dp(this, 8), 0, 0);
-        deviceCard.addView(nearbyBtn, nearLp);
-
-        // 兜底：手动输入（设备上印的码磨掉了也能用）
-        TextView manualBtn = Ui.caption(this, "手动输入设备码");
-        manualBtn.setGravity(Gravity.CENTER);
-        manualBtn.setPadding(0, Ui.dp(this, 12), 0, 0);
-        manualBtn.setOnClickListener(v -> showBind(null));
-        deviceCard.addView(manualBtn);
-
+        scanLp.setMargins(0, Ui.dp(this, 8), 0, 0);
+        deviceCard.addView(scan, scanLp);
+        TextView manual = Ui.caption(this, "手动输入设备码");
+        manual.setGravity(Gravity.CENTER);
+        manual.setPadding(0, Ui.dp(this, 12), 0, 0);
+        manual.setOnClickListener(v -> showBind(null));
+        deviceCard.addView(manual);
         body.addView(deviceCard);
-        body.addView(Ui.space(this, 12));
 
-        // 状态卡
-        LinearLayout statusCard = Ui.card(this);
-        balanceText = Ui.bold(this, "余额：--", 20, Ui.TEXT);
-        balanceText.setGravity(Gravity.CENTER);
-        balanceText.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        statusCard.addView(balanceText);
-        statusText = Ui.caption(this, "状态：请先登录并绑定设备");
-        statusText.setGravity(Gravity.CENTER);
-        statusCard.addView(statusText);
-        hintText = Ui.caption(this, "");
-        hintText.setGravity(Gravity.CENTER);
-        hintText.setPadding(0, Ui.dp(this, 6), 0, 0);
-        statusCard.addView(hintText);
-        toggleButton = Ui.button(this, "开热水");
-        toggleButton.setEnabled(false);
-        toggleButton.setOnClickListener(v -> toggle());
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        toggleLp.setMargins(0, Ui.dp(this, 12), 0, 0);
-        statusCard.addView(toggleButton, toggleLp);
-        body.addView(statusCard);
-        body.addView(Ui.space(this, 12));
+        body.addView(Ui.section(this, "账户与服务"));
+        LinearLayout more = Ui.card(this);
+        more.addView(actionRow("消息通知", "系统公告与停水通知", this::showMessages));
+        more.addView(Ui.divider(this));
+        more.addView(actionRow("账户信息", "余额、绑定手机与项目信息", this::showAccount));
+        more.addView(Ui.divider(this));
+        more.addView(actionRow("账户充值", "支付宝充值与到账查询", this::showRecharge));
+        body.addView(more);
+        TextView safety = Ui.caption(this, "设备切换会经过服务端校验；用水或关水待确认时不可切换。");
+        safety.setPadding(0, Ui.dp(this, 12), 0, 0);
+        body.addView(safety);
+        return page(body);
+    }
 
-        TextView refresh = Ui.button(this, "刷新余额与状态");
-        refresh.setOnClickListener(v -> refresh());
-        body.addView(refresh);
-        body.addView(Ui.space(this, 16));
+    private ScrollView page(LinearLayout body) {
+        int pad = Ui.pagePadding(this);
+        body.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 24));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.addView(body);
+        return scroll;
+    }
 
-        // 更多功能：账单 / 消息 / 账户
-        body.addView(Ui.section(this, "更多"));
-        LinearLayout moreCard = Ui.card(this);
-        moreCard.addView(actionRow("账单记录", "按月查看用水消费", this::showBills));
-        moreCard.addView(Ui.divider(this));
-        moreCard.addView(actionRow("消息通知", "系统公告与停水通知", this::showMessages));
-        moreCard.addView(Ui.divider(this));
-        moreCard.addView(actionRow("账户信息", "余额、绑定手机与项目信息", this::showAccount));
-        moreCard.addView(Ui.divider(this));
-        moreCard.addView(actionRow("充值", "支付宝充值与到账查询", this::showRecharge));
-        body.addView(moreCard);
+    private ImageView circleButton(int icon, String description, boolean accent) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(icon);
+        button.setColorFilter(accent ? Ui.WHITE : Ui.PRIMARY);
+        button.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        button.setBackground(Ui.round(this, accent ? Ui.PRIMARY
+                : Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 48 : 24), 24));
+        button.setContentDescription(description);
+        Ui.selectable(button);
+        return button;
+    }
 
-        if (config.isComplete()) refresh();
+    private LinearLayout dockItem(int icon, String label, int index) {
+        LinearLayout item = Ui.linear(this, true);
+        item.setGravity(Gravity.CENTER);
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        item.addView(image, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        TextView text = Ui.bold(this, label, 11, Ui.MUTED);
+        text.setGravity(Gravity.CENTER);
+        item.addView(text);
+        item.setOnClickListener(v -> selectTab(index));
+        item.setContentDescription(label);
+        return item;
+    }
+
+    private void selectTab(int index) {
+        currentTab = index;
+        for (int i = 0; i < tabPages.length; i++) tabPages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < dockItems.length; i++) {
+            boolean selected = i == index;
+            int color = selected ? Ui.PRIMARY : Ui.MUTED;
+            LinearLayout item = dockItems[i];
+            item.setBackground(selected ? Ui.round(this,
+                    Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 48 : 22), 24) : null);
+            ((ImageView) item.getChildAt(0)).setColorFilter(color);
+            ((TextView) item.getChildAt(1)).setTextColor(color);
+        }
+        if (index == 1 && !billsLoaded) loadBills();
+    }
+
+    private void updateConnection(String label, int color) {
+        connectionText.setText(label);
+        connectionText.setTextColor(color);
+        connectionDot.setBackground(Ui.round(this, color, 8));
+        ((View) connectionText.getParent()).setBackground(Ui.round(this,
+                Ui.withAlpha(color, Ui.isDark() ? 42 : 24), 20));
+    }
+
+    private void updatePowerButton() {
+        if (toggleButton == null) return;
+        toggleButton.setState(currentAction == HotWaterRepository.Action.CLOSE, powerBusy);
+        toggleButton.setEnabled(currentAction != HotWaterRepository.Action.NONE && !powerBusy);
+        if (refreshButton != null) {
+            refreshButton.setEnabled(!powerBusy);
+            refreshButton.setAlpha(powerBusy ? 0.45f : 1f);
+        }
+    }
+
+    private void showDevicePicker() {
+        if (busy) {
+            Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!config.isLoggedIn()) {
+            Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show();
+            showLogin();
+            return;
+        }
+        if (hasUnfinishedOrder()) {
+            Toast.makeText(this, "当前设备仍有未结束订单，请先完成关水再切换",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] actions = {"搜索附近设备", "扫码绑定 / 更换设备", "手动输入设备码"};
+        new AlertDialog.Builder(this).setTitle("切换热水设备")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) startNearbyScan();
+                    else if (which == 1) startScan();
+                    else showBind(null);
+                }).show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (currentTab != 0) selectTab(0);
+        else super.onBackPressed();
     }
 
     private void showLogin() {
@@ -280,6 +513,10 @@ public class HotWaterActivity extends Activity {
 
     /** 打开扫码页。 */
     private void startScan() {
+        if (busy) {
+            Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
             startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN);
         } catch (Exception exc) {
@@ -308,6 +545,15 @@ public class HotWaterActivity extends Activity {
 
     /** 搜索附近的热水器（BLE）。 */
     private void startNearbyScan() {
+        if (busy) {
+            Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (hasUnfinishedOrder()) {
+            Toast.makeText(this, "当前设备仍有未结束订单，请先完成关水再切换",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!NearbyDeviceScanner.hasPermission(this)) {
             requestPermissions(NearbyDeviceScanner.requiredPermissions(), REQ_BLE);
             return;
@@ -485,14 +731,19 @@ public class HotWaterActivity extends Activity {
 
     private void refresh() {
         if (!config.isComplete()) {
-            balanceText.setText("余额：--");
-            statusText.setText("状态：请先登录并绑定设备");
+            powerBusy = false;
+            balanceText.setText("¥ --");
+            statusText.setText(config.isLoggedIn() ? "账号已登录，请绑定热水设备" : "请先登录并绑定设备");
+            statusText.setBackground(Ui.round(this, Ui.withAlpha(Ui.MUTED, 22), 10));
+            updateConnection(config.isLoggedIn() ? "等待绑定设备" : "未完成配置", Ui.MUTED);
             hintText.setText("");
             currentAction = HotWaterRepository.Action.NONE;
-            toggleButton.setEnabled(false);
+            updatePowerButton();
             return;
         }
         if (busy) return;
+        powerBusy = true;
+        updatePowerButton();
         runBusy("正在刷新…");
         final int requestGeneration = generation;
         final HotWaterConfig requestConfig = config;
@@ -503,7 +754,9 @@ public class HotWaterActivity extends Activity {
             ui.post(() -> {
                 if (requestGeneration != generation || isFinishing()) return;
                 busy = false;
-                balanceText.setText(balance >= 0 ? String.format("余额：¥%.2f", balance) : "余额：查询失败");
+                powerBusy = false;
+                balanceText.setText(balance >= 0
+                        ? String.format(Locale.CHINA, "¥ %.2f", balance) : "¥ --");
                 applyResult(result);
             });
         });
@@ -531,66 +784,83 @@ public class HotWaterActivity extends Activity {
         return row;
     }
 
-    /**
-     * 账单记录。
-     *
-     * <p>解析严格按源码 ServerBillParser.parse：
-     * ① 先判 success/errorCode；② data 可能是数组，也可能是 {list}/{records}；
-     * ③ 条目可能包一层 consumeBillDTO；④ consumeMoney 是【元】不是毫元，不除 1000；
-     * ⑤ 时间字段是 consumeDate，描述字段是 description。</p>
-     */
-    private void showBills() {
-        if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
+    /** 本月账单：源码同款汇总卡 + 逐笔记录；金额单位始终是服务端返回的元。 */
+    private void loadBills() {
+        if (!config.isLoggedIn()) {
+            billsStatus.setText("请先登录趣智校园账号");
+            billSummary.setText("¥ —");
+            billMeta.setText("消费笔数 —");
+            Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (busy) return;
         final java.util.Calendar cal = java.util.Calendar.getInstance();
         final int year = cal.get(java.util.Calendar.YEAR);
         final int month = cal.get(java.util.Calendar.MONTH) + 1;
         final String queryMonth = cn.ztu.campus.data.HotWaterPolicy.billQueryMonth(year, month);
+        final int requestGeneration = generation;
+        final HotWaterConfig requestConfig = config;
+        billMonth.setText(year + "年" + month + "月");
+        billsStatus.setText("正在查询本月账单…");
         runBusy("正在查询账单…");
         worker.execute(() -> {
-            final JSONObject json = HotWaterApi.billList(config, queryMonth);
+            final JSONObject json = HotWaterApi.billList(requestConfig, queryMonth);
             ui.post(() -> {
+                if (requestGeneration != generation || isFinishing()) return;
                 busy = false;
-                StringBuilder sb = new StringBuilder();
-                sb.append(year).append(" 年 ").append(month).append(" 月账单\n\n");
-                String apiError = apiError(json);
-                if (apiError != null) {
-                    sb.append(apiError);
-                } else {
-                    org.json.JSONArray list = arrayField(json, "data", "list", "records");
-                    if (list == null || list.length() == 0) {
-                        sb.append("本月没有消费记录。");
-                    } else {
-                        for (int i = 0; i < list.length(); i++) {
-                            JSONObject row = list.optJSONObject(i);
-                            if (row == null) continue;
-                            // 源码：item 可能把真正字段包在 consumeBillDTO 里
-                            JSONObject bill = row.optJSONObject("consumeBillDTO");
-                            if (bill == null) bill = row;
-                            String date = text(bill, "consumeDate");
-                            String desc = text(bill, "description");
-                            if (desc.isEmpty()) desc = "热水消费";
-                            String moneyText = text(bill, "consumeMoney");
-                            java.math.BigDecimal money = parseMoneyYuan(moneyText);
-                            sb.append(desc).append("  ");
-                            if (money == null) {
-                                sb.append("—");
-                            } else {
-                                sb.append(money.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
-                                        .append(" 元");
-                            }
-                            if (!date.isEmpty()) sb.append("\n  ").append(date);
-                            sb.append('\n');
-                        }
-                        java.math.BigDecimal total = cn.ztu.campus.data.HotWaterPolicy.billTotalYuan(list);
-                        sb.append("\n本月合计 ");
-                        sb.append(total == null ? "—" : total.setScale(2,
-                                java.math.RoundingMode.HALF_UP).toPlainString() + " 元");
-                    }
-                }
-                new AlertDialog.Builder(this).setTitle("账单记录").setMessage(sb.toString())
-                        .setPositiveButton("知道了", null).show();
+                renderBills(json);
             });
         });
+    }
+
+    private void renderBills(JSONObject json) {
+        billList.removeAllViews();
+        String error = apiError(json);
+        if (error != null) {
+            billsLoaded = false;
+            billSummary.setText("¥ —");
+            billMeta.setText("消费笔数 —");
+            billsStatus.setText(error);
+            return;
+        }
+        org.json.JSONArray rows = arrayField(json, "data", "list", "records");
+        int count = rows == null ? 0 : rows.length();
+        java.math.BigDecimal total = rows == null ? null
+                : cn.ztu.campus.data.HotWaterPolicy.billTotalYuan(rows);
+        billSummary.setText(count == 0 || total == null ? "¥ —" : "¥ " + total.setScale(2,
+                java.math.RoundingMode.HALF_UP).toPlainString());
+        billMeta.setText(count == 0 ? "暂无消费记录" : "消费笔数 " + count + " 笔");
+        billsStatus.setText(count == 0 ? "本月没有消费记录" : "本月记录已同步");
+        billsLoaded = true;
+        if (rows == null) return;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            JSONObject bill = row.optJSONObject("consumeBillDTO");
+            if (bill == null) bill = row;
+            String date = text(bill, "consumeDate");
+            String description = text(bill, "description");
+            if (description.isEmpty()) description = "热水消费";
+            java.math.BigDecimal money = parseMoneyYuan(text(bill, "consumeMoney"));
+
+            LinearLayout card = Ui.card(this);
+            LinearLayout line = Ui.linear(this, false);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(Ui.bold(this, description, 15, Ui.TEXT), new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            line.addView(Ui.bold(this, money == null ? "—" : "¥ " + money.setScale(2,
+                    java.math.RoundingMode.HALF_UP).toPlainString(), 16, Ui.RED));
+            card.addView(line);
+            if (!date.isEmpty()) {
+                TextView time = Ui.caption(this, date);
+                time.setPadding(0, Ui.dp(this, 6), 0, 0);
+                card.addView(time);
+            }
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.setMargins(0, 0, 0, Ui.dp(this, 10));
+            billList.addView(card, cardLp);
+        }
     }
 
     /**
@@ -602,6 +872,7 @@ public class HotWaterActivity extends Activity {
      */
     private void showMessages() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
+        if (busy) { Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show(); return; }
         runBusy("正在拉取消息…");
         worker.execute(() -> {
             final JSONObject json = HotWaterApi.messageList(config);
@@ -638,6 +909,7 @@ public class HotWaterActivity extends Activity {
 
     private void showAccount() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
+        if (busy) { Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show(); return; }
         runBusy("正在查询账户…");
         worker.execute(() -> {
             final JSONObject info = HotWaterApi.accountInfo(config);
@@ -677,6 +949,7 @@ public class HotWaterActivity extends Activity {
     /** 充值独立成 Activity，确保支付宝调用与结果由完整页面生命周期持有。 */
     private void showRecharge() {
         if (!config.isLoggedIn()) { Toast.makeText(this, "请先登录趣智校园账号", Toast.LENGTH_SHORT).show(); return; }
+        if (busy) { Toast.makeText(this, "请等待当前热水操作完成", Toast.LENGTH_SHORT).show(); return; }
         startActivityForResult(new Intent(this, HotWaterRechargeActivity.class), REQ_RECHARGE);
     }
 
@@ -687,6 +960,8 @@ public class HotWaterActivity extends Activity {
         final HotWaterRepository.Action action = currentAction;
         final int requestGeneration = generation;
         final HotWaterRepository repository = repositoryFor(config);
+        powerBusy = true;
+        updatePowerButton();
         runBusy(action == HotWaterRepository.Action.CLOSE ? "正在关热水…" : "正在开热水…");
         worker.execute(() -> {
             HotWaterRepository.Result result = action == HotWaterRepository.Action.CLOSE
@@ -694,7 +969,8 @@ public class HotWaterActivity extends Activity {
             ui.post(() -> {
                 if (requestGeneration != generation || isFinishing()) return;
                 busy = false;
-                balanceText.setText("余额：--");
+                powerBusy = false;
+                balanceText.setText("¥ --");
                 applyResult(result);
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
             });
@@ -703,16 +979,27 @@ public class HotWaterActivity extends Activity {
 
     private void applyResult(HotWaterRepository.Result result) {
         currentAction = result.action;
-        statusText.setText("状态：" + result.message);
-        toggleButton.setEnabled(result.action != HotWaterRepository.Action.NONE);
-        if (result.action == HotWaterRepository.Action.CLOSE) {
-            toggleButton.setText(result.state == HotWaterRepository.State.CLOSE_PENDING
-                    ? "重试关热水" : "关热水");
-        } else if (result.action == HotWaterRepository.Action.OPEN) {
-            toggleButton.setText("开热水");
+        statusText.setText(result.message);
+        int statusColor;
+        if (result.state == HotWaterRepository.State.OFFLINE
+                || result.state == HotWaterRepository.State.ERROR) {
+            statusColor = Ui.RED;
+            updateConnection("连接异常", Ui.RED);
+        } else if (result.state == HotWaterRepository.State.BUSY) {
+            statusColor = Ui.ACCENT;
+            updateConnection("设备占用", Ui.ACCENT);
+        } else if (result.state == HotWaterRepository.State.OPEN_PENDING
+                || result.state == HotWaterRepository.State.USING
+                || result.state == HotWaterRepository.State.CLOSE_PENDING) {
+            statusColor = Ui.BLUE;
+            updateConnection("正在使用", Ui.BLUE);
         } else {
-            toggleButton.setText("暂不可操作");
+            statusColor = Ui.GREEN;
+            updateConnection("已连接", Ui.GREEN);
         }
+        statusText.setBackground(Ui.round(this, Ui.withAlpha(statusColor,
+                Ui.isDark() ? 48 : 24), 10));
+        updatePowerButton();
         if (result.state == HotWaterRepository.State.SETTLING) {
             hintText.setText("关水已确认；金额未返回时显示待同步，不会按 0 元处理");
         } else if (result.state == HotWaterRepository.State.OPEN_PENDING) {
@@ -745,13 +1032,17 @@ public class HotWaterActivity extends Activity {
     }
 
     private void syncConfigViews() {
-        accountTitle.setText(config.isLoggedIn()
-                ? "已登录 · " + mask(config.telephone) : "未登录趣智校园");
+        String account = config.isLoggedIn() ? mask(config.telephone) : "未登录";
+        accountTitle.setText("账号：" + account);
+        settingsAccountText.setText(config.isLoggedIn()
+                ? "已登录 · " + account : "未登录趣智校园");
         loginButton.setText(config.isLoggedIn() ? "重新登录" : "登录趣智校园");
-        deviceCodeText.setText(config.snCode.isEmpty()
-                ? "未绑定设备：扫设备上的二维码，或用「附近设备」自动发现"
-                : "设备码 " + cn.ztu.campus.data.QrCodeParser.formatForDisplay(config.snCode));
-        scanButton.setText(config.snCode.isEmpty() ? "扫码绑定设备" : "扫码更换设备");
+        String device = config.snCode.isEmpty() ? "未绑定"
+                : cn.ztu.campus.data.QrCodeParser.formatForDisplay(config.snCode);
+        deviceCodeText.setText("设备：" + device);
+        settingsDeviceText.setText(config.snCode.isEmpty()
+                ? "未绑定：可搜索附近设备、扫码或手动输入" : "设备码 " + device);
+        billsLoaded = false;
     }
 
     private boolean hasUnfinishedOrder() {

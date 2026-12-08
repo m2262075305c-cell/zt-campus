@@ -46,7 +46,7 @@
         <activity
             android:name=".ui.HotWaterActivity"
             android:exported="false"
-            android:label="热水" />
+            android:label="趣智校园热水" />
         <activity
             android:name=".ui.HotWaterRechargeActivity"
             android:exported="false"
