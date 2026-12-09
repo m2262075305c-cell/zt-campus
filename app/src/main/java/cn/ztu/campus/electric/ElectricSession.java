@@ -40,6 +40,7 @@ public final class ElectricSession {
 
     private final SecurePrefs prefs;
     private final SharedPreferences raw;
+    private final Context appContext;
 
     private String token = "";
     private String userName = "";
@@ -49,6 +50,7 @@ public final class ElectricSession {
 
     public ElectricSession(Context context) {
         Context app = context.getApplicationContext();
+        this.appContext = app;
         this.prefs = new SecurePrefs(app, PREFS);
         this.raw = prefs.raw();
         this.token = prefs.getSecret(K_TOKEN, "");
@@ -139,6 +141,7 @@ public final class ElectricSession {
 
         ElectricHttp.Response r = http().post(SecureStrings.s(78), body);
         if (!r.isOk()) return Result.fail(r.message(), r.isTokenExpired());
+        ElectricResponseProbe.write(appContext, "balance", r.content);
         return Result.ok(ElectricBalance.fromJson(r.content));
     }
 
@@ -165,6 +168,7 @@ public final class ElectricSession {
 
         ElectricHttp.Response r = http().post(SecureStrings.s(79), body);
         if (!r.isOk()) return Result.fail(r.message(), r.isTokenExpired());
+        ElectricResponseProbe.write(appContext, "records", r.content);
         org.json.JSONArray data = r.content == null ? null : r.content.optJSONArray("data");
         return Result.ok(ElectricRecord.parseList(data));
     }

@@ -4321,3 +4321,105 @@ MuMu 覆盖安装                             成功，firstInstallTime=2026-12-
 - `YuketangCheckinPolicyTest` 18 项：签到判定、去重、失败上限、轮询节奏
 - `YuketangQrRouteTest` 14 项：二维码 URL 分类、有效期窗口
 - `ElectricBalanceTest` 16 项：缺值显示「—」、时间戳归一化、鉴权失败判定
+
+
+## 1.9.29 电费凭证可取性与校验（2026-12-10）
+
+本轮目标是「把余额查出真实数字」。核心结论：**卡点不是代码，是凭证获取**。
+本轮把卡点彻底查清，并把取凭证这一步做成可操作的，同时补上凭证校验。
+
+### 一、凭证获取路径的完整结论（实测）
+
+**没有账号密码登录，也没有非钉钉入口。** 逐项确认：
+
+| 路径 | 实测结果 |
+| --- | --- |
+| `/ding/V4Login`（需 authCode） | `503 单位不存在`（假 corpId） |
+| `/ding/V4LoginByDingUserId` | `500 企业不存在` |
+| `/ding/V4LoginByTeacher` | `503 单位不存在` |
+| `/ding/ding-binding-code` | 空参数→「手机号不合法」；带 `phone` 字段→「**请求数据解密失败**」 |
+
+站点登录页（`chunk-43554ce6`）的判定逻辑是硬性的：
+
+`js
+if ("notInDingTalk" != env.platform && corpId && !dingUserId) {
+    dingUserId = await getDingUserId(corpId);   // 需要 dd.runtime.permission.requestAuthCode
+} else if ("notInDingTalk" == env.platform && corpId && !dingUserId) {
+    return void(this.msg = "请使用钉钉打开此应用");   // 直接拒绝
+}
+`
+
+即：**普通浏览器打开会直接被拦**，`requestAuthCode` 只在钉钉容器内可用。
+所以凭证只能由用户在钉钉里取得后手工带过来，没有自动回传的接口。
+
+### 二、本轮改动
+
+#### 2.1 引导改为可操作的四步
+
+原来只说「凭证位于本地存储 token 中」，用户不知道在哪、怎么取。改为四步指引，
+并给出一段**可点击复制**的脚本：
+
+`javascript
+javascript:alert(localStorage.getItem('token'))
+`
+
+用户在钉钉里「··· → 在浏览器打开」，把这段粘到地址栏回车，弹出框内容即凭证。
+这比让用户开 F12 找 Local Storage 现实得多（手机上没有 F12）。
+
+#### 2.2 保存前先校验（重要）
+
+**原来的问题**：粘贴后直接显示「凭证已保存」，然后一查询就 102，
+用户会以为接口坏了，实际是凭证本身无效。
+
+现在改为 `saveAndVerifyToken()`：
+- 先临时保存，调 `checkToken()` 探测
+- 有效 → 提示「凭证有效，已保存」
+- 无效 → **立即清除**，弹窗说明三种可能原因（复制不完整 / 已过期 / 别的账号），
+  并给「重新粘贴」按钮
+
+真机验证：输入 `BOGUS123` → 弹「凭证不可用」+ 三条原因说明；
+关闭后界面回到「需要先授权钉钉」，状态栏显示「凭证无效或已过期」。
+坏凭证不会让应用停在「已授权但查不出数据」的误导状态。
+
+#### 2.3 调试探针（仅 debug）
+
+新增 `ElectricResponseProbe`，把真实响应写成脱敏 JSON 到应用外部目录。
+用途：拿到真实凭证后，用它核对字段名，校准 `ElectricBalance` /
+`ElectricRecord` 的解析。
+
+安全设计：
+- `if (!BuildConfig.DEBUG) return;` —— **release 包永不执行**
+- 只保留业务字段的**值**（`electricBalance` / `rate` / `chargeAmount` 等），
+  其它字符串一律替换为 `<string>`，不落敏感内容
+- 不记录 token、不记录完整响应
+
+### 三、真机（MuMu）实测
+
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变
+- 四步引导渲染正常，脚本块可点击复制
+- 无效凭证被拦截，弹窗文案准确，界面回到未授权态
+- 无 `FATAL EXCEPTION`，`logcat -b crash` 为空
+
+### 四、仍未验证（阻塞点）
+
+**余额数字依然没有真实显示过。** 本轮解决的是「怎么拿到凭证」和「坏凭证怎么处理」，
+没有解决「凭证到手后字段对不对」。
+
+需用户在钉钉里取一次真实凭证后：
+1. 粘贴进 App，确认「凭证有效」
+2. 输入真实房间号查询
+3. 若余额显示「—」或字段错位，用 debug 包跑一次，
+   把 `electric-balance-probe.json` 发我，按真实字段校准解析
+
+### 五、构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (260 tests)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.29.apk（1272475 字节）
+version                                  1.9.29 / versionCode 60
+dex / 签名清单 sha256-0                   4d793ec95e835c777ef90854c7195a77eb51e4b7d43c446081a429ebec96d402
+APK SHA-256                              EE6C0E0E2D2DCE28069B3647E7BE50DE02A6C75DD11234EF0BBC6F7C074AD81A
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime 未变
+```

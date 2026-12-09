@@ -123,18 +123,105 @@ public final class ElectricActivity extends Activity {
         LinearLayout card = Ui.card(this);
         card.addView(Ui.bold(this, "需要先授权钉钉", 16, Ui.TEXT));
         card.addView(Ui.caption(this,
-                "电费接口使用钉钉免登身份。请在钉钉中打开「数智昭院」→ 电费充值，"
-                        + "登录后按下面步骤取出凭证。"));
-        card.addView(Ui.caption(this,
-                "取凭证步骤：在钉钉里长按电费页面 → 用浏览器打开 → "
-                        + "地址栏输入 javascript:localStorage.token 回车，复制结果。"));
-        TextView paste = Ui.button(this, "粘贴凭证");
+                "电费接口用钉钉免登身份，只能在钉钉里登录。"
+                        + "官方页面没有开放接口回调，所以需要你手动取一次凭证。"));
+
+        // 分步指引：写清「在哪取、怎么取」，而不是只说「在本地存储里」
+        LinearLayout steps = Ui.linear(this, true);
+        steps.setPadding(0, Ui.dp(this, 10), 0, 0);
+        addStep(steps, 1, "点下方按钮，在钉钉里打开官方电费页并完成登录");
+        addStep(steps, 2, "在钉钉里点右上角「···」→「在浏览器打开」");
+        addStep(steps, 3, "在浏览器地址栏输入下面这行并回车，页面会显示一串字符");
+        card.addView(steps);
+
+        TextView snippet = Ui.text(this,
+                "javascript:alert(localStorage.getItem('token'))", 13, Ui.PRIMARY);
+        snippet.setTextIsSelectable(true);
+        snippet.setBackground(Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 38 : 16), 8));
+        snippet.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        snippet.setContentDescription("长按复制这行脚本");
+        snippet.setOnClickListener(v -> copySnippet(snippet.getText().toString()));
+        LinearLayout.LayoutParams snippetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        snippetLp.topMargin = Ui.dp(this, 8);
+        card.addView(snippet, snippetLp);
+        card.addView(Ui.caption(this, "点这段脚本可复制。弹出框里的内容就是凭证。"));
+
+        addStepTo(card, 4, "回到昭院通，点「我已有凭证」粘贴");
+
+        TextView openDingTalk = Ui.button(this, "用钉钉打开电费页");
+        openDingTalk.setOnClickListener(v -> openInDingTalk());
+        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        openLp.topMargin = Ui.dp(this, 14);
+        card.addView(openDingTalk, openLp);
+
+        TextView paste = Ui.outlineButton(this, "我已有凭证，粘贴使用");
+        paste.setContentDescription("粘贴从官方页面取得的凭证");
         paste.setOnClickListener(v -> showTokenDialog());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 12);
+        lp.topMargin = Ui.dp(this, 8);
         card.addView(paste, lp);
+
+        card.addView(Ui.caption(this,
+                "凭证等同登录态，有效期约数小时。请不要发给他人，"
+                        + "本机用 Keystore 加密保存。"));
         content.addView(card, cardParams());
+    }
+
+    /** 分步指引的一行。 */
+    private void addStep(LinearLayout parent, int index, String text) {
+        LinearLayout row = Ui.linear(this, false);
+        row.setGravity(Gravity.TOP);
+        TextView badge = Ui.bold(this, String.valueOf(index), 12, Ui.PRIMARY);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 46 : 22), 11));
+        row.addView(badge, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        TextView label = Ui.caption(this, text);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        labelLp.leftMargin = Ui.dp(this, 8);
+        row.addView(label, labelLp);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = Ui.dp(this, 8);
+        parent.addView(row, rowLp);
+    }
+
+    /** 在卡片末尾追加一步（脚本块之后）。 */
+    private void addStepTo(LinearLayout card, int index, String text) {
+        LinearLayout holder = Ui.linear(this, true);
+        addStep(holder, index, text);
+        card.addView(holder);
+    }
+
+    private void copySnippet(String text) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("token 脚本", text));
+                setStatus("已复制脚本，粘贴到浏览器地址栏");
+            }
+        } catch (Exception exc) {
+            setStatus("复制失败，请长按手动选择");
+        }
+    }
+
+    /** 通过钉钉容器打开官方页面，使网页能够使用钉钉免登 JSAPI。 */
+    private void openInDingTalk() {
+        String link = "dingtalk://dingtalkclient/page/link?url="
+                + android.net.Uri.encode(ElectricProtocol.CHARGE_PAGE) + "&pc_slide=false";
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link));
+            intent.setPackage("com.alibaba.android.rimet");
+            startActivity(intent);
+            setStatus("请在钉钉中完成登录，再返回昭院通粘贴凭证");
+        } catch (Exception exc) {
+            setStatus("未找到钉钉，已改用浏览器打开官方页面");
+            openChargePage();
+        }
     }
 
     private void showTokenDialog() {
@@ -155,12 +242,48 @@ public final class ElectricActivity extends Activity {
                         setStatus("凭证为空");
                         return;
                     }
-                    session.saveToken(value);
-                    setStatus("凭证已保存");
-                    render();
+                    saveAndVerifyToken(value);
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    /**
+     * 保存凭证并立即校验。
+     *
+     * <p><b>为什么要校验</b>：token 是从浏览器复制来的长串，很容易漏字符、
+     * 多带引号、或者复制到已经过期的旧值。不校验的话用户会看到「凭证已保存」，
+     * 然后一查询就 102，误以为是接口坏了。
+     *
+     * <p>校验方式：`checkToken()` 用一个轻量请求探测，只有 102/103 才算无效。
+     * 无效时<b>不保存</b>并说明原因，避免把坏 token 落盘。
+     */
+    private void saveAndVerifyToken(String value) {
+        setStatus("正在校验凭证…");
+        worker.execute(() -> {
+            // 先临时存到内存里才能发请求；校验失败再清掉
+            session.saveToken(value);
+            boolean ok = session.checkToken();
+            ui.post(() -> {
+                if (ok) {
+                    setStatus("凭证有效，已保存");
+                    render();
+                } else {
+                    session.clear();
+                    setStatus("凭证无效或已过期");
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("凭证不可用")
+                            .setMessage("服务端拒绝了这串凭证，可能原因：\n\n"
+                                    + "1. 复制不完整（漏字符或多带引号）\n"
+                                    + "2. 凭证已过期（重新登录钉钉再取一次）\n"
+                                    + "3. 复制的是别的站点或别的账号的凭证\n\n"
+                                    + "请回到钉钉重新打开电费页，再取一次。")
+                            .setPositiveButton("重新粘贴", (dd, ww) -> showTokenDialog())
+                            .setNegativeButton("取消", null)
+                            .show();
+                }
+            });
+        });
     }
 
     private View accountCard() {
