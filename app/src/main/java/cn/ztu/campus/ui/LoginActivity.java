@@ -11,11 +11,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -44,6 +47,7 @@ import cn.ztu.campus.net.Session;
 public class LoginActivity extends Activity {
     public static final String EXTRA_USER = "login_user";
     public static final String EXTRA_PASS = "login_pass";
+    public static final String EXTRA_GATE = "login_gate";
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -51,8 +55,11 @@ public class LoginActivity extends Activity {
     private EditText account;
     private EditText password;
     private Button login;
+    private LinearLayout progressRow;
+    private ProgressBar progressBar;
     private TextView progress;
     private TextView error;
+    private TextView passwordToggle;
 
     private TextView advanced;
     private CheckBox agreement;
@@ -76,30 +83,49 @@ public class LoginActivity extends Activity {
         LinearLayout root = Ui.linear(this, true);
         root.setBackground(Ui.pageBackground());
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         LinearLayout body = Ui.linear(this, true);
         int pad = Ui.pagePadding(this);
-        body.setPadding(pad, Ui.dp(this, 28), pad, Ui.dp(this, 24));
+        body.setPadding(0, 0, 0, Ui.dp(this, 24));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        body.addView(Ui.topBar(this, "登录昭院通", this::finish));
-        TextView subtitle = Ui.text(this, "使用学校账号登录，课表和通讯录会自动同步。", 15, Ui.TEXT);
-        subtitle.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 24));
-        body.addView(subtitle);
+        body.addView(buildHeader());
 
         LinearLayout form = Ui.card(this);
         form.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20));
+        LinearLayout formTitle = Ui.linear(this, false);
+        formTitle.setGravity(Gravity.CENTER_VERTICAL);
+        formTitle.addView(Ui.bold(this, "账号登录", 18, Ui.TEXT),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        formTitle.addView(Ui.pill(this, "移动平台", Ui.withAlpha(Ui.PRIMARY, 20), Ui.PRIMARY));
+        form.addView(formTitle);
+        TextView formSubtitle = Ui.caption(this, "使用学号和学校移动平台密码");
+        formSubtitle.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 12));
+        form.addView(formSubtitle);
+
         account = field(form, "学号", "请输入学号", InputType.TYPE_CLASS_TEXT);
+        account.setInputType(InputType.TYPE_CLASS_NUMBER);
+        account.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         account.setAutofillHints(android.view.View.AUTOFILL_HINT_USERNAME);
         String savedUser = getIntent().getStringExtra(EXTRA_USER);
         if (TextUtils.isEmpty(savedUser)) savedUser = config.sessionUserId;
         account.setText(savedUser == null ? "" : savedUser);
         account.setSelection(account.getText().length());
 
-        password = field(form, "密码", "请输入学校账号密码",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password = passwordField(form);
         password.setAutofillHints(android.view.View.AUTOFILL_HINT_PASSWORD);
+        password.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        password.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                if (login.isEnabled()) loginAndSync();
+                else hideKeyboard();
+                return true;
+            }
+            return false;
+        });
         // 只在 debug 的自动化登录里传入；正式界面不预填密码，也不保存密码。
         if (cn.ztu.campus.BuildConfig.DEBUG) {
             String probePass = getIntent().getStringExtra(EXTRA_PASS);
@@ -107,39 +133,65 @@ public class LoginActivity extends Activity {
         }
 
         TextView privacy = Ui.caption(this, "密码只用于本次登录，不会保存。");
-        privacy.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 16));
+        privacy.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         form.addView(privacy);
+        form.addView(agreementRow());
+
         login = new Button(this);
         login.setText("登录并同步");
         login.setTextSize(15);
         login.setAllCaps(false);
+        login.setTextColor(Ui.WHITE);
+        login.setGravity(Gravity.CENTER);
         login.setMinHeight(Ui.dp(this, 48));
+        login.setPadding(Ui.dp(this, 16), Ui.dp(this, 10),
+                Ui.dp(this, 16), Ui.dp(this, 10));
+        login.setBackground(Ui.round(this, Ui.PRIMARY, 14));
         login.setOnClickListener(v -> loginAndSync());
-        form.addView(login, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        form.addView(agreementRow());
+        LinearLayout.LayoutParams loginLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loginLp.topMargin = Ui.dp(this, 12);
+        form.addView(login, loginLp);
+        updateLoginState();
+
+        progressRow = Ui.linear(this, false);
+        progressRow.setGravity(Gravity.CENTER);
+        progressRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        progressBar = new ProgressBar(this);
+        progressRow.addView(progressBar, new LinearLayout.LayoutParams(
+                Ui.dp(this, 20), Ui.dp(this, 20)));
         progress = Ui.text(this, "", 13, Ui.PRIMARY);
-        progress.setGravity(Gravity.CENTER);
-        progress.setPadding(0, Ui.dp(this, 12), 0, 0);
-        form.addView(progress);
+        progress.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        progressRow.addView(progress);
+        progressRow.setVisibility(View.GONE);
+        form.addView(progressRow);
         error = Ui.text(this, "", 13, Ui.RED);
         error.setGravity(Gravity.CENTER);
         error.setPadding(0, Ui.dp(this, 8), 0, 0);
+        error.setVisibility(View.GONE);
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(error);
-        body.addView(form);
+        LinearLayout.LayoutParams formLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        formLp.setMargins(pad, Ui.dp(this, -28), pad, 0);
+        body.addView(form, formLp);
 
         LinearLayout help = Ui.card(this);
-        help.addView(Ui.bold(this, "登录遇到问题？", 14, Ui.TEXT));
-        help.addView(Ui.caption(this, "这里使用移动平台账号密码，不是教务统一身份认证密码。"));
-        TextView tips = Ui.outlineButton(this, "查看登录提示");
-        tips.setOnClickListener(v -> showPasswordTips());
-        LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        tipLp.setMargins(0, Ui.dp(this, 10), 0, 0);
-        help.addView(tips, tipLp);
+        LinearLayout helpRow = Ui.linear(this, false);
+        helpRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout helpText = Ui.linear(this, true);
+        helpText.addView(Ui.bold(this, "账号或密码无法登录？", 14, Ui.TEXT));
+        helpText.addView(Ui.caption(this, "查看学校登录提示与两种账号的区别"));
+        helpRow.addView(helpText, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        helpRow.addView(Ui.text(this, "›", 24, Ui.PRIMARY));
+        help.addView(helpRow);
+        help.setContentDescription("查看登录提示与账号区别");
+        help.setOnClickListener(v -> showPasswordTips());
+        Ui.selectable(help);
         LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        helpLp.setMargins(0, Ui.dp(this, 16), 0, 0);
+        helpLp.setMargins(pad, Ui.dp(this, 14), pad, 0);
         body.addView(help, helpLp);
 
         // 「高级设置与诊断」只给开发者：仅 debug 变体显示。
@@ -150,10 +202,58 @@ public class LoginActivity extends Activity {
             });
             LinearLayout.LayoutParams advancedLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            advancedLp.setMargins(0, Ui.dp(this, 18), 0, 0);
+            advancedLp.setMargins(pad, Ui.dp(this, 14), pad, 0);
             body.addView(advanced, advancedLp);
         }
 
+    }
+
+    /** 与门户一致的品牌区；首次启动的登录门禁页没有误导性的返回箭头。 */
+    private View buildHeader() {
+        LinearLayout header = Ui.linear(this, true);
+        int pad = Ui.pagePadding(this);
+        header.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 42));
+        android.graphics.drawable.GradientDrawable background =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
+        background.setCornerRadii(new float[]{0, 0, 0, 0,
+                Ui.dp(this, 28), Ui.dp(this, 28), Ui.dp(this, 28), Ui.dp(this, 28)});
+        header.setBackground(background);
+
+        if (!getIntent().getBooleanExtra(EXTRA_GATE, isTaskRoot())) {
+            LinearLayout backRow = Ui.linear(this, false);
+            TextView back = Ui.bold(this, "‹", 30, Ui.WHITE);
+            back.setGravity(Gravity.CENTER);
+            back.setContentDescription("返回");
+            back.setOnClickListener(v -> finish());
+            Ui.selectable(back);
+            backRow.addView(back, new LinearLayout.LayoutParams(
+                    Ui.dp(this, 48), Ui.dp(this, 48)));
+            header.addView(backRow);
+        }
+
+        LinearLayout brand = Ui.linear(this, false);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        TextView logo = Ui.bold(this, "昭", 21, Ui.PRIMARY);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(Ui.round(this, Ui.WHITE, 15));
+        brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        LinearLayout names = Ui.linear(this, true);
+        names.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        names.addView(Ui.bold(this, "昭院通", 22, Ui.WHITE));
+        names.addView(Ui.text(this, "ZHAOTONG UNIVERSITY", 9, Ui.withAlpha(Ui.WHITE, 190)));
+        brand.addView(names);
+        header.addView(brand);
+
+        TextView welcome = Ui.bold(this, "欢迎回来", 25, Ui.WHITE);
+        welcome.setPadding(0, Ui.dp(this, 18), 0, 0);
+        header.addView(welcome);
+        TextView subtitle = Ui.text(this, "登录后同步你的课表、通讯录与校园快讯", 13,
+                Ui.withAlpha(Ui.WHITE, 210));
+        subtitle.setPadding(0, Ui.dp(this, 4), 0, 0);
+        header.addView(subtitle);
+        return header;
     }
 
     // ───────────────────────── 协议勾选 ─────────────────────────
@@ -175,9 +275,13 @@ public class LoginActivity extends Activity {
         row.addView(agreement, new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        agreement.setContentDescription("同意隐私政策和用户使用协议");
         LinearLayout text = Ui.linear(this, true);
-        text.addView(linkText("《隐私政策》", this::showPrivacyPolicy));
-        text.addView(linkText("《用户使用协议》", this::showUserAgreement));
+        text.addView(Ui.caption(this, "已阅读并同意以下协议"));
+        LinearLayout links = Ui.linear(this, false);
+        links.addView(linkText("《隐私政策》", this::showPrivacyPolicy));
+        links.addView(linkText("《用户使用协议》", this::showUserAgreement));
+        text.addView(links);
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.setOnClickListener(v -> {
             // 点整行 = 切换勾选，扩大点击区域；点协议名时不触发（linkText 自己消费事件）。
@@ -185,9 +289,16 @@ public class LoginActivity extends Activity {
         });
 
         // 未勾选时登录按钮置灰；勾选/取消都要同步
-        agreement.setOnCheckedChangeListener((b, checked) -> login.setEnabled(checked && !running));
-        login.setEnabled(agreement.isChecked());
+        agreement.setOnCheckedChangeListener((b, checked) -> updateLoginState());
         return row;
+    }
+
+    private void updateLoginState() {
+        if (login == null) return;
+        boolean enabled = agreement != null && agreement.isChecked() && !running;
+        login.setEnabled(enabled);
+        login.setAlpha(enabled ? 1f : 0.46f);
+        login.setText(running ? "正在登录…" : "登录并同步");
     }
 
     /** 一段带下划线、可点击的协议名称。 */
@@ -226,6 +337,49 @@ public class LoginActivity extends Activity {
         return input;
     }
 
+    /** 密码框右侧提供 48dp 的明文/密文切换，切换时保留光标位置。 */
+    private EditText passwordField(LinearLayout parent) {
+        TextView caption = Ui.bold(this, "密码", 13, Ui.TEXT);
+        caption.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 7));
+        parent.addView(caption);
+
+        FrameLayout box = Ui.frame(this);
+        EditText input = Ui.input(this, "请输入学校账号密码");
+        input.setId(View.generateViewId());
+        caption.setLabelFor(input.getId());
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setMaxLines(1);
+        input.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 62), 0);
+        box.addView(input, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        passwordToggle = Ui.bold(this, "显示", 12, Ui.PRIMARY);
+        passwordToggle.setGravity(Gravity.CENTER);
+        passwordToggle.setContentDescription("显示密码");
+        passwordToggle.setOnClickListener(v -> togglePasswordVisibility(input));
+        FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 56), Ui.dp(this, 48), Gravity.END | Gravity.CENTER_VERTICAL);
+        box.addView(passwordToggle, toggleLp);
+        parent.addView(box);
+        return input;
+    }
+
+    private void togglePasswordVisibility(EditText input) {
+        boolean show = !"隐藏".contentEquals(passwordToggle.getText());
+        applyPasswordVisibility(input, show);
+    }
+
+    private void applyPasswordVisibility(EditText input, boolean show) {
+        int selection = input.getSelectionStart();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | (show
+                ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+        input.setTypeface(android.graphics.Typeface.DEFAULT);
+        input.setSelection(Math.max(0, Math.min(selection, input.getText().length())));
+        passwordToggle.setText(show ? "隐藏" : "显示");
+        passwordToggle.setContentDescription(show ? "隐藏密码" : "显示密码");
+    }
+
     private void loginAndSync() {
         if (running) return;
         if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
@@ -250,9 +404,14 @@ public class LoginActivity extends Activity {
         if (advanced != null) advanced.setEnabled(false);
         account.setEnabled(false);
         password.setEnabled(false);
+        passwordToggle.setEnabled(false);
+        agreement.setEnabled(false);
         error.setText("");
+        error.setVisibility(View.GONE);
         hideKeyboard();
+        progressRow.setVisibility(View.VISIBLE);
         progress.setText("正在登录，请稍候…");
+        updateLoginState();
 
         worker.execute(() -> {
             // 换账号时清掉上一位同学的身份，避免登录失败仍显示旧姓名。
@@ -266,7 +425,7 @@ public class LoginActivity extends Activity {
                 progress("正在准备设备登录环境…");
                 Handshake.Outcome outcome = api.handshake();
                 if (!outcome.ok) {
-                    finishFailure("暂时连不上学校服务，请检查网络后重试", Handshake.describe(outcome));
+                finishFailure("暂时连不上学校服务，请检查网络后重试", Handshake.describe(outcome));
                     return;
                 }
                 Handshake.apply(config, outcome);
@@ -277,7 +436,7 @@ public class LoginActivity extends Activity {
             progress("正在验证账号…");
             ApiResult loginResult = api.loginAndCapture(config, user, pass, config.schoolId);
             if (!loginResult.isSuccess()) {
-                finishFailure("账号或密码不正确，请检查后重试",
+                finishFailure("登录未成功，请检查账号、密码和网络后重试",
                         "登录返回 HTTP " + loginResult.status + " · " + loginResult.summary());
                 return;
             }
@@ -321,7 +480,10 @@ public class LoginActivity extends Activity {
 
     private void progress(String message) {
         ui.post(() -> {
-            if (progress != null) progress.setText(message);
+            if (progress != null) {
+                progressRow.setVisibility(View.VISIBLE);
+                progress.setText(message);
+            }
         });
     }
 
@@ -329,14 +491,17 @@ public class LoginActivity extends Activity {
         android.util.Log.i("ZTC-Login", "login failed: " + diagnostic);
         ui.post(() -> {
             running = false;
-            // 重新启用登录按钮时仍要尊重勾选状态：登录过程中用户可能取消了勾选。
-            login.setEnabled(agreement.isChecked());
+            updateLoginState();
             if (advanced != null) advanced.setEnabled(true);
             account.setEnabled(true);
             password.setEnabled(true);
-            progress.setText("");
+            passwordToggle.setEnabled(true);
+            agreement.setEnabled(true);
+            progressRow.setVisibility(View.GONE);
             error.setText(message);
+            error.setVisibility(View.VISIBLE);
             password.setText("");
+            applyPasswordVisibility(password, false);
             password.requestFocus();
         });
     }

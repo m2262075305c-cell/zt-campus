@@ -62,6 +62,18 @@ public class RefreshLayout extends FrameLayout {
         this.onRefresh = runnable;
     }
 
+    /** 供页面里的「同步」按钮复用下拉刷新的状态与回调，避免重复触发。 */
+    public void startRefresh() {
+        if (refreshing) return;
+        refreshing = true;
+        dragging = false;
+        startY = -1;
+        tip.setAlpha(1f);
+        tip.setTranslationY(0);
+        tip.setText("正在同步…");
+        if (onRefresh != null) onRefresh.run();
+    }
+
     /** 刷新结束：收起提示条。 */
     public void finishRefresh() {
         refreshing = false;
@@ -107,11 +119,7 @@ public class RefreshLayout extends FrameLayout {
                 dragging = false;
                 startY = -1;
                 if (fire) {
-                    refreshing = true;
-                    tip.setAlpha(1f);
-                    tip.setTranslationY(0);
-                    tip.setText("正在同步…");
-                    if (onRefresh != null) onRefresh.run();
+                    startRefresh();
                 } else {
                     tip.setAlpha(0f);
                     tip.setTranslationY(-tipHeight);

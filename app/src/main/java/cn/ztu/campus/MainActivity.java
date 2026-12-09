@@ -249,7 +249,8 @@ public class MainActivity extends Activity {
     private boolean gateLoginIfNeeded() {
         if (loggedIn()) return true;
         gated = true;
-        startActivity(new android.content.Intent(this, cn.ztu.campus.ui.LoginActivity.class));
+        startActivity(new android.content.Intent(this, cn.ztu.campus.ui.LoginActivity.class)
+                .putExtra(cn.ztu.campus.ui.LoginActivity.EXTRA_GATE, true));
         finish();
         return false;
     }

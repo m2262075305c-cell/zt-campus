@@ -2,10 +2,12 @@ package cn.ztu.campus.ui;
 
 import android.app.AlertDialog;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.AdapterView;
 import android.widget.ScrollView;
@@ -95,11 +97,24 @@ public class HomePage implements Page {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(Ui.bold(activity, "今日课程", 17, Ui.TEXT), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        top.addView(Ui.pill(activity, !loggedIn ? "未登录" : weekKnown ? today.size() + " 节" : "未同步周次",
+        String courseCount = !loggedIn ? "未登录" : !weekKnown ? "周次未同步"
+                : today.isEmpty() ? "今日无课" : today.size() + " 门课";
+        top.addView(Ui.pill(activity, courseCount,
                 Ui.withAlpha(Ui.PRIMARY, 22), Ui.PRIMARY));
+        if (loggedIn && weekKnown) {
+            TextView weekSchedule = Ui.bold(activity, "周课表 ›", 12, Ui.PRIMARY);
+            weekSchedule.setGravity(Gravity.CENTER);
+            weekSchedule.setContentDescription("查看完整周课表");
+            weekSchedule.setOnClickListener(v -> activity.switchTab(1));
+            Ui.selectable(weekSchedule);
+            LinearLayout.LayoutParams weekLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 48));
+            weekLp.leftMargin = Ui.dp(activity, 6);
+            top.addView(weekSchedule, weekLp);
+        }
         summary.addView(top);
         summary.addView(Ui.caption(activity, semesterLine()));
-        summary.addView(Ui.space(activity, 8));
+        summary.addView(Ui.space(activity, 6));
         if (!loggedIn) {
             summary.addView(hint("登录后自动获取姓名、班级、学号与课表", "登录并同步", this::openLogin));
         } else if (!weekKnown) {
@@ -107,38 +122,55 @@ public class HomePage implements Page {
                     + "因此不猜今日课程。你可以到课表里选定真实教学周。",
                     "去「课表」选择教学周", () -> activity.switchTab(1)));
         } else if (today.isEmpty()) {
-            TextView empty = Ui.text(activity, "今天没有课。", 14, Ui.MUTED);
+            TextView empty = Ui.text(activity, "今天没有课，可查看本周其他安排。", 14, Ui.MUTED);
             empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(activity, 18), 0, Ui.dp(activity, 18));
+            empty.setPadding(0, Ui.dp(activity, 14), 0, Ui.dp(activity, 12));
             summary.addView(empty);
         } else {
             // 今天有几节就列几节：截断会让人以为课少了，漏课比列表长更糟。
             for (int i = 0; i < today.size(); i++) summary.addView(courseLine(today.get(i)));
-            TextView more = Ui.outlineButton(activity, "去课表看整周");
-            more.setOnClickListener(v -> activity.switchTab(1));
-            summary.addView(more);
         }
         LinearLayout.LayoutParams summaryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        summaryLp.setMargins(Ui.dp(activity, 16), Ui.dp(activity, -28), Ui.dp(activity, 16), 0);
+        summaryLp.setMargins(Ui.dp(activity, 16), Ui.dp(activity, -24), Ui.dp(activity, 16), 0);
         main.addView(summary, summaryLp);
 
         LinearLayout serviceTitle = Ui.linear(activity, false);
         serviceTitle.setGravity(Gravity.CENTER_VERTICAL);
-        serviceTitle.addView(Ui.section(activity, "校园服务"), new LinearLayout.LayoutParams(0,
+        serviceTitle.addView(Ui.section(activity, "常用服务"), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        serviceTitle.addView(Ui.caption(activity, "常用功能，一步直达"));
-        serviceTitle.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 8), Ui.dp(activity, 18), 0);
+        TextView allServices = Ui.bold(activity, "全部服务 ›", 12, Ui.PRIMARY);
+        allServices.setGravity(Gravity.CENTER);
+        allServices.setContentDescription("查看全部校园服务");
+        allServices.setOnClickListener(v -> openServices());
+        Ui.selectable(allServices);
+        serviceTitle.addView(allServices);
+        serviceTitle.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 4), Ui.dp(activity, 12), 0);
         main.addView(serviceTitle);
 
-        main.addView(serviceRow(new String[]{"周课表", "考试安排", "成绩查询", "班级通讯录"},
-                new String[]{"▦", "◷", "↗", "☰"}, new int[]{0, 1, 2, 5}, new Runnable[]{
+        LinearLayout serviceGrid = Ui.card(activity);
+        serviceGrid.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6),
+                Ui.dp(activity, 6), Ui.dp(activity, 6));
+        serviceGrid.addView(serviceRow(new String[]{"周课表", "考试安排", "成绩查询", "洗澡热水"},
+                new int[]{cn.ztu.campus.R.drawable.ic_nav_schedule,
+                        cn.ztu.campus.R.drawable.ic_nav_exam,
+                        cn.ztu.campus.R.drawable.ic_nav_grades,
+                        cn.ztu.campus.R.drawable.ic_hotwater_water},
+                new int[]{0, 1, 2, 4}, new Runnable[]{
                 () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
-                this::openContacts}));
-        main.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学籍预警", "全部服务"},
-                new String[]{"室", "评", "警", "⋯"}, new int[]{1, 3, 4, 2}, new Runnable[]{
+                this::openHotWater}));
+        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学籍预警", "班级通讯录"},
+                new int[]{cn.ztu.campus.R.drawable.ic_home_classroom,
+                        cn.ztu.campus.R.drawable.ic_home_evaluation,
+                        cn.ztu.campus.R.drawable.ic_home_warning,
+                        cn.ztu.campus.R.drawable.ic_home_contacts},
+                new int[]{1, 3, 5, 2}, new Runnable[]{
                 () -> openJwxtNative("N2155"), () -> openJwxtNative("N401605"),
-                () -> openJwxtNative("N105505"), this::openServices}));
+                () -> openJwxtNative("N105505"), this::openContacts}));
+        LinearLayout.LayoutParams serviceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        serviceLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 4));
+        main.addView(serviceGrid, serviceLp);
 
         LinearLayout newsTitle = Ui.linear(activity, false);
         newsTitle.setGravity(Gravity.CENTER_VERTICAL);
@@ -261,11 +293,11 @@ public class HomePage implements Page {
 
     private View buildHeader() {
         LinearLayout header = Ui.linear(activity, true);
-        header.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 14), Ui.dp(activity, 20), Ui.dp(activity, 48));
+        header.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 8), Ui.dp(activity, 18), Ui.dp(activity, 36));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, Ui.dp(activity, 30), Ui.dp(activity, 30),
-                Ui.dp(activity, 30), Ui.dp(activity, 30)});
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, Ui.dp(activity, 26), Ui.dp(activity, 26),
+                Ui.dp(activity, 26), Ui.dp(activity, 26)});
         header.setBackground(bg);
 
         if (Ui.dynamicIslandEnabled) {
@@ -277,9 +309,9 @@ public class HomePage implements Page {
             DynamicIslandView island = new DynamicIslandView(activity, status,
                     sync + "\n点按展开或收起", online);
             LinearLayout.LayoutParams islandLp = new LinearLayout.LayoutParams(
-                    Ui.dp(activity, 218), Ui.dp(activity, 36));
+                    Ui.dp(activity, 218), Ui.dp(activity, 34));
             islandLp.gravity = Gravity.CENTER_HORIZONTAL;
-            islandLp.setMargins(0, 0, 0, Ui.dp(activity, 12));
+            islandLp.setMargins(0, 0, 0, Ui.dp(activity, 10));
             header.addView(island, islandLp);
         }
 
@@ -287,64 +319,89 @@ public class HomePage implements Page {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         TextView logo = Ui.bold(activity, "昭", 18, Ui.PRIMARY);
         logo.setGravity(Gravity.CENTER);
+        logo.setContentDescription("昭院通");
         logo.setBackground(Ui.round(activity, Ui.WHITE, 12));
-        brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(activity, 42), Ui.dp(activity, 42)));
+        brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(activity, 38), Ui.dp(activity, 38)));
+        Identity.Profile profile = Identity.of(activity);
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        String greeting = hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+        String name = Identity.name(activity);
         LinearLayout names = Ui.linear(activity, true);
         names.setPadding(Ui.dp(activity, 10), 0, 0, 0);
-        names.addView(Ui.bold(activity, "昭院通", 22, Ui.WHITE));
-        names.addView(Ui.text(activity, "ZHAOTONG UNIVERSITY", 9, Ui.withAlpha(Ui.WHITE, 190)));
+        names.addView(Ui.bold(activity, greeting + "，" + (name.isEmpty() ? "同学" : name),
+                20, Ui.WHITE));
+        String date = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(new Date());
+        String unit = profile.major.isEmpty() ? profile.department : profile.major;
+        String subText = date + (profile.hasName()
+                ? (unit.isEmpty() ? "" : " · " + unit)
+                : " · 登录后同步个人课表");
+        TextView sub = Ui.text(activity, subText, 10, Ui.withAlpha(Ui.WHITE, 205));
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        names.addView(sub);
         brand.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Identity.Profile profile = Identity.of(activity);
         TextView notice = Ui.pill(activity, profile.hasName() ? "同步" : "登录",
                 Ui.withAlpha(Ui.WHITE, 36), Ui.WHITE);
+        notice.setContentDescription(profile.hasName() ? "立即同步课表、成绩与考试" : "登录学校账号");
         notice.setOnClickListener(v -> {
-            if (profile.hasName()) showSyncInfo();
-            else openCasLogin();
+            if (profile.hasName()) {
+                if (refresh != null) refresh.startRefresh();
+            } else {
+                openCasLogin();
+            }
         });
         notice.setMinHeight(Ui.dp(activity, 48));
         Ui.selectable(notice);
         brand.addView(notice);
         header.addView(brand);
-
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String greeting = hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
-        String name = Identity.name(activity);
-        TextView hello = Ui.bold(activity, greeting + "，" + (name.isEmpty() ? "同学" : name), 18, Ui.WHITE);
-        hello.setPadding(0, Ui.dp(activity, 24), 0, 0);
-        header.addView(hello);
-
-        String date = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(new Date());
-        String unit = profile.major.isEmpty() ? profile.department : profile.major;
-        String subText = date + (profile.hasName()
-                ? (unit.isEmpty() ? "" : " · " + unit)
-                : " · 未登录 · 登录后自动获取姓名、班级与学号");
-        TextView sub = Ui.text(activity, subText, 13, Ui.withAlpha(Ui.WHITE, 205));
-        sub.setPadding(0, Ui.dp(activity, 4), 0, 0);
-        header.addView(sub);
         return header;
     }
 
     private View courseLine(Models.Course course) {
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
-        View stripe = new View(activity);
-        stripe.setBackground(Ui.round(activity, Ui.courseFg(course.colorIndex), 4));
-        row.addView(stripe, new LinearLayout.LayoutParams(Ui.dp(activity, 4), Ui.dp(activity, 42)));
-        LinearLayout info = Ui.linear(activity, true);
-        info.setPadding(Ui.dp(activity, 10), 0, 0, 0);
-        info.addView(Ui.bold(activity, course.name, 14, Ui.TEXT));
-        info.addView(Ui.caption(activity, join(course.teacher, course.room)));
-        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
+
         LinearLayout time = Ui.linear(activity, true);
-        time.setGravity(Gravity.END);
-        time.addView(Ui.bold(activity, course.sectionText(), 12, Ui.courseFg(course.colorIndex)));
-        String st = course.sectionTime();
-        time.addView(Ui.caption(activity, st.length() >= 5 ? st.substring(0, 5) : st));
-        row.addView(time);
+        time.setGravity(Gravity.CENTER);
+        time.setPadding(Ui.dp(activity, 3), Ui.dp(activity, 5),
+                Ui.dp(activity, 3), Ui.dp(activity, 5));
+        time.setBackground(Ui.round(activity, Ui.courseBg(course.colorIndex), 12));
+        String range = course.sectionTime();
+        String start = range;
+        String end = "";
+        int split = range.indexOf('-');
+        if (split > 0) {
+            start = range.substring(0, split);
+            end = range.substring(split + 1);
+        }
+        time.addView(Ui.bold(activity, start.isEmpty() ? course.sectionText() : start,
+                start.isEmpty() ? 12 : 14, Ui.courseFg(course.colorIndex)));
+        if (!end.isEmpty()) time.addView(Ui.caption(activity, end));
+        if (!range.isEmpty()) {
+            time.addView(Ui.text(activity, course.sectionText(), 10,
+                    Ui.courseFg(course.colorIndex)));
+        }
+        row.addView(time, new LinearLayout.LayoutParams(Ui.dp(activity, 62),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout info = Ui.linear(activity, true);
+        info.setPadding(Ui.dp(activity, 12), 0, 0, 0);
+        TextView courseName = Ui.bold(activity, course.name, 15, Ui.TEXT);
+        courseName.setMaxLines(2);
+        courseName.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(courseName);
+        String meta = join(course.teacher, course.room);
+        if (!meta.isEmpty()) {
+            TextView details = Ui.caption(activity, meta);
+            details.setMaxLines(2);
+            details.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(details);
+        }
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.setOnClickListener(v -> showCourse(course));
         row.setContentDescription(course.name + "，" + course.sectionText()
-                + "，" + join(course.teacher, course.room));
+                + (range.isEmpty() ? "" : "，" + range) + "，" + meta);
         Ui.selectable(row);
         return row;
     }
@@ -356,21 +413,25 @@ public class HomePage implements Page {
         return hasA ? a : (hasB ? b : "");
     }
 
-    private LinearLayout serviceRow(String[] names, String[] glyphs, int[] colors, Runnable[] actions) {
+    private LinearLayout serviceRow(String[] names, int[] icons, int[] colors, Runnable[] actions) {
         LinearLayout row = Ui.linear(activity, false);
-        row.setPadding(Ui.dp(activity, 10), 0, Ui.dp(activity, 10), 0);
         for (int i = 0; i < names.length; i++) {
             final int index = i;
             LinearLayout item = Ui.linear(activity, true);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
-            TextView icon = Ui.bold(activity, glyphs[i], 19, Ui.courseFg(colors[i]));
-            icon.setGravity(Gravity.CENTER);
+            item.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
+            ImageView icon = new ImageView(activity);
+            icon.setImageResource(icons[i]);
+            icon.setImageTintList(Ui.tint(Ui.courseFg(colors[i])));
+            icon.setScaleType(ImageView.ScaleType.CENTER);
+            icon.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 12),
+                    Ui.dp(activity, 12), Ui.dp(activity, 12));
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             icon.setBackground(Ui.round(activity, Ui.courseBg(colors[i]), 16));
-            item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(activity, 48), Ui.dp(activity, 48)));
+            item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(activity, 46), Ui.dp(activity, 46)));
             TextView name = Ui.text(activity, names[i], 12, Ui.TEXT);
             name.setGravity(Gravity.CENTER);
+            name.setMaxLines(1);
             name.setPadding(0, Ui.dp(activity, 6), 0, 0);
             item.addView(name);
             item.setOnClickListener(v -> actions[index].run());
@@ -457,6 +518,10 @@ public class HomePage implements Page {
 
     private void openServices() {
         activity.startActivity(new android.content.Intent(activity, CampusServicesActivity.class));
+    }
+
+    private void openHotWater() {
+        activity.startActivity(new android.content.Intent(activity, HotWaterActivity.class));
     }
 
     private void openJwxtNative(String code) {

@@ -31,7 +31,7 @@ public final class DynamicIslandView extends FrameLayout {
         collapsedWidth = Ui.dp(context, 218);
         expandedWidth = Math.min(Ui.dp(context, 330),
                 context.getResources().getDisplayMetrics().widthPixels - Ui.dp(context, 40));
-        collapsedHeight = Ui.dp(context, 36);
+        collapsedHeight = Ui.dp(context, 34);
         expandedHeight = Ui.dp(context, 104);
 
         android.graphics.drawable.Drawable background = Ui.round(context, Color.rgb(8, 15, 20), 28,

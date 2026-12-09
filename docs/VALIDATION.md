@@ -3970,3 +3970,41 @@ selfcheck 的闹钟已 `cancel`、selfcheck 通知已 `cancelAll`、提醒提前
 - 正式包 `artifacts/ZTCampus-1.9.26.apk`，`versionCode=57 / versionName=1.9.26`；
   dex 与签名发布清单均为 `717eefdba4a38837ad118b54dba5515caf153555b1faa0b079272b7e4f8dcbf8`，
   APK SHA-256 为 `1E2E33509B5AE02CA00AE6C2AC861FBD9A63D2373B3064D376C98402E96CE54F`。
+
+## 1.9.27 门户与登录页优化（2026-12-09）
+
+### 门户实测
+
+- 原问题：头部品牌、英文校名、问候重复占位；「1 节」实际是一门跨 8–9 节的课；只显示课程开始时间；
+  无课状态没有周课表出口；「同步」只打开说明；字符图标风格不统一。
+- 修改后：合并问候头部，首屏完整显示两排服务；课程卡显示 `14:30 / 16:10 / 8-9节` 和「1 门课」；
+  「周课表 ›」直接进入主课表 Tab。「同步」复用 `RefreshLayout.startRefresh()` 执行真实同步并防止重入。
+- 服务入口逐个检查：洗澡热水进入 `HotWaterActivity`，班级通讯录进入 `ContactsActivity`，
+  全部服务进入 `CampusServicesActivity`，周课表选中主课表 Tab；当前进程无 `FATAL EXCEPTION`。
+- 液态玻璃、清爽浅色、静谧深色均切换并截图检查；验证结束后恢复用户原来的液态玻璃主题。
+
+### 登录页实测
+
+- 首屏使用品牌头部与「欢迎回来」，账号卡标明「移动平台」，无登录门禁返回箭头；从普通页面进入时仍保留返回。
+- 协议位于登录按钮之前。未勾选按钮禁用，勾选后启用；《隐私政策》可实际打开并通过「我知道了」关闭。
+- 密码「显示 / 隐藏」切换正常；空密码点击登录后焦点落到密码框并显示输入校验，没有发起网络请求。
+- Release 中不存在「高级设置与诊断」，运行时安全校验未误拦；登录页 `FLAG_SECURE` 始终保留。
+  截图通过 MuMu 宿主窗口 `PrintWindow` 获取，普通 `screencap` 的黑屏不是布局异常。
+- 本轮没有输入或提交真实密码，没有修改会话、协议确认版本、加密存储和后台同步逻辑。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (212 tests)
+git diff --check                          通过
+APK                                      artifacts/ZTCampus-1.9.27.apk（1,247,446 字节）
+version                                  1.9.27 / versionCode 58
+dex / 签名清单 sha256-0                   1090ca4b73c94489b8ab96d883a58c7cce5a0f0ebb78340e91d836c8a0c88aee
+APK SHA-256                              DD3BA826F182BDC4D487BB40695FC117411F730C014E417313119931D66C6155
+apksigner                                Verifies，v2=true / v3=true，1 个签名者
+MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49
+Release 页面                             MainActivity 与 LoginActivity 均正常，无安全阻断或崩溃
+```
+
+发布脚本首轮等待超时后，保留其已生成并签名的清单，从二次打包继续；直接调用 Gradle 时补齐脚本原有的
+`TEMP/TMP=D:\ztc\.tmp`。最终包重新完成 dex/清单一致性及 APK 签名复核，未使用未签名或清单不完整的中间包。
