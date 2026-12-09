@@ -58,6 +58,18 @@
             android:exported="false"
             android:label="电费" />
         <service
+            android:name=".electric.ElectricAccessibilityService"
+            android:exported="true"
+            android:label="昭院通 · 电费余额读取"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/electric_accessibility" />
+        </service>
+        <service
             android:name=".yuketang.YuketangCheckinService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

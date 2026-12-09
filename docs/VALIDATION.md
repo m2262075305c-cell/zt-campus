@@ -4501,3 +4501,102 @@ APK SHA-256                              32B8C4CEEBFCB78BA536C296FDE077C35FD701B
 apksigner                                Verifies，v2=true / v3=true
 MuMu 覆盖安装                            成功，firstInstallTime 未变
 ```
+
+
+## 1.9.31 电费做成傻瓜式：一键跳转钉钉 + 可选自动读取（2026-12-10）
+
+### 一、为什么改
+
+前几版把取凭证引导成「USB 调试 + chrome://inspect + 复制 token」。
+这对普通用户不是方案——等于没有。
+
+本轮改成两条路，都不需要技术操作：
+
+| 路径 | 用户动作 | 结果 |
+| --- | --- | --- |
+| **A. 一键跳转（主路径）** | 绑定一次，之后每次点一下 | 直接进钉钉官方电费页，看到余额 |
+| **B. 自动记录（可选）** | 系统设置里勾选一次 | 在钉钉打开电费页时自动记下余额 |
+
+### 二、主路径：一键跳转，但发现一个必填参数
+
+原来的 `openInDingTalk` 用 `dingtalkclient/page/link` 包一层官方页面地址，
+**缺了 `corpId`**。
+
+电费页的免登 JS 强依赖它：
+
+`js
+let {corpId:e, dingUserId:t} = this..query;
+if ("notInDingTalk" != env.platform && e && !t) t = await this.getDingUserId(e);
+`
+
+`corpId` 为空时这段整段跳过，页面卡在「正在登录中」然后失败。
+而 corpId 是学校钉钉组织的 ID，App 无法凭空知道（服务端对假值返回「单位不存在」）。
+
+**解决**：让用户从钉钉里复制一次链接，App 提取 corpId 并记住。
+之后每次点「打开钉钉电费页」都能直达。这是一次性成本。
+
+新增 `ElectricDingTalkLink`（纯逻辑，13 项单测）：
+- 解析多种链接形态（query 带 corpId、hash 带 corpId、钉钉 scheme、裸 corpId）
+- 构造带 corpId 的电费页 URL 与钉钉跳转 URI
+- 刻意不用 `android.net.Uri.encode`，否则整个类无法 JVM 单测（Android API 是 stub）
+
+### 三、可选项：无障碍读屏自动记录
+
+新增 `ElectricAccessibilityService` + `ElectricScreenParser`（17 项单测）。
+
+用户在系统设置里勾选后，在钉钉打开电费页时自动抓余额。
+
+**安全边界（都写进代码注释与配置）**：
+- 配置里 `packageNames` 只写钉钉：系统层面就限制了只接收钉钉事件，
+  其它应用的界面内容根本不会送到本服务
+- 只读不写：全程不调 `performAction`，服务没有任何执行点击/输入的能力
+- 只认电费页：`looksLikeElectricPage` 判断，不像就丢弃
+- 不落敏感信息：只保存余额/电量/房间，不保存整页文本
+- 没有做成应用内开关：系统设置勾选本身就是同意，多一层开关只会让用户忘了开
+
+**单测抓到两个真实 bug**（这就是写测试的价值）：
+1. `余额：202514090116` 被识别成 `202.0`——正则 `\d{1,3}` 只吃到前 3 位，
+   把学号认成余额。改为整体匹配 `[\d][\d,]*` 再按数值上限拒绝。
+2. `["余额","电价","0.50"]` 把电价当余额——邻居不是纯数值时应该 break 而不是继续。
+
+### 四、真机（MuMu）实测
+
+已验证：
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变
+- 未绑定时显示三步引导 + 「绑定钉钉电费页」
+- 粘贴带 corpId 的链接后正确解析，界面切换为已绑定，出现「打开钉钉电费页」
+- 设备无钉钉时，点跳转弹出「未找到钉钉」+「复制链接」替代方案，不静默失败
+- 「复制链接」写入剪贴板成功
+- 「自动记录余额」卡片按状态显示，未授权时给「去系统设置开启」
+- 无障碍服务注册成功，`dumpsys accessibility` 曾显示 `Bound services`，
+  `Crashed services` 为空
+- 无崩溃，`logcat -b crash` 为空
+
+### 五、未验证（两条，都是环境限制）
+
+1. **没有真实钉钉，无法验证「一键跳转后页面是否真的免登成功」**。
+   corpId 用的是站点 JS 里出现的值，是否为昭通学院未确认。
+   需用户从自己钉钉里复制真实链接来验证。
+2. **无障碍是否真能读到钉钉 WebView 的余额**——取决于钉钉 WebView 是否把
+   DOM 文本暴露到无障碍树，无法在无钉钉的模拟器上验证。
+
+### 六、测试环境发现的两个坑（给后续 agent）
+
+1. **启用本应用的无障碍服务后，`uiautomator dump` 会失败**，
+   报 `ERROR: null root node returned by UiTestAutomationBridge`。
+   两者抢同一个无障碍通道。做 UI 自动化验证前要先关掉自己的无障碍服务。
+2. **覆盖安装 APK 会重置无障碍服务授权**（Android 行为），
+   安装新包后需要重新在系统设置里勾选。这一点要告知用户。
+
+### 七、构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (290 tests，本轮新增 30 项)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.31.apk（1276947 字节）
+version                                  1.9.31 / versionCode 62
+dex / 签名清单 sha256-0                   c660ebadf89ad030191ce8b05bb1187ff1f53643a623257df47efca1e68aea9f
+APK SHA-256                              BAD039619837641FC874631C33CBE7AAFDC1EEB1E41955115E0AE7A6B00BCC6B
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime 未变
+```

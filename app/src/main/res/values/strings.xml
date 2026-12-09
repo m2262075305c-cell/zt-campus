@@ -53,4 +53,5 @@
     <string name="profile_reset_all">重置本机数据</string>
 
     <!-- 快讯 -->
+    <string name="electric_accessibility_desc">用于在钉钉的电费页面读取余额数字。只读取钉钉界面的文字，不点击、不修改任何内容，也不会读取其它应用的界面。</string>
 </resources>

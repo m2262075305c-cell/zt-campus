@@ -37,6 +37,8 @@ public final class ElectricSession {
     private static final String K_UNIT = "unitGuid";
     private static final String K_USER_GUID = "userGuid";
     private static final String K_SAVED_AT = "savedAt";
+    /** 钉钉企业 corpId：用户从钉钉复制的链接里提取一次，之后一键直达用。 */
+    private static final String K_CORP_ID = "dingCorpId";
 
     private final SecurePrefs prefs;
     private final SharedPreferences raw;
@@ -86,6 +88,21 @@ public final class ElectricSession {
         prefs.putSecret(editor, K_TOKEN, this.token);
         editor.apply();
         this.savedAt = System.currentTimeMillis();
+    }
+
+    /**
+     * 已绑定的钉钉 corpId；未绑定返回空串。
+     *
+     * <p>用于「一键打开钉钉电费页」：电费页的免登 JS 要求 URL 带 corpId，
+     * 否则会卡在「正在登录」。corpId 由用户从钉钉链接里提供一次。
+     */
+    public String dingCorpId() {
+        String value = raw.getString(K_CORP_ID, "");
+        return value == null ? "" : value;
+    }
+
+    public void saveDingCorpId(String corpId) {
+        raw.edit().putString(K_CORP_ID, corpId == null ? "" : corpId.trim()).apply();
     }
 
     public void saveProfile(String name, String unit, String guid) {
