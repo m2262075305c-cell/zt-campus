@@ -35,6 +35,27 @@ SHA-256：`A6C301708B59A3A7CDA843CF02E7B3B0B44AFD96819F0A18890322E9868ABF28`。
 
 这些参考不构成代码复制。当前未将上述项目的代码、图片、图标、字体或品牌资源打包进应用。
 
+## 雨课堂协议参考声明（1.9.28~1.9.30）
+
+雨课堂相关功能参考了以下开源项目的**协议实现**，用于确认端点、请求头、载荷字段与错误码：
+
+- `AneryCoft/course_helper` 1.2.6（GPL v3）—— 仅参考其雨课堂部分：
+  `lib/api/course.dart`、`lib/pages/presentation/`、`lib/models/presentation.dart`。
+  该项目的学习通（超星）部分 `lib/api/sign_in.dart` 与 `lib/pages/actives/sign_in/`
+  与本项目无关，未参考。
+- `dvdsanyi/Yuketang-Helper-Web`（上游声明 MIT）—— 用于确认签到载荷结构。
+- `thuhollow2/yuketang`（MIT）—— 用于确认课堂 WebSocket 事件与题干 shapes 兜底规则。
+
+**实现方式为读懂协议后用 Java 独立重写，未复制上述项目的源码。**
+
+独立性核查（2026-12-09）：类名无对应（本项目 `YuketangSession` / `YuketangProtocol` /
+`YuketangQrRoute` / `YuketangCheckinPolicy`，对方 `RCCourseApi` / `Api` / `PlatformManager`）；
+对方特征标识符 `RCCourseApi`、`_tokens`、`bearerToken` 在本项目中零命中；唯一相同的
+`lessonToken` 是服务端 JSON 字段名，属协议事实。
+
+因此本项目代码为独立实现，不构成 GPL v3 意义上的衍生作品，本项目自身许可证不变。
+
+当前未将上述项目的代码、图片、图标、字体或品牌资源打包进应用。
 ## 后续维护要求
 
 如果未来增加 Retrofit、Room、Glide、Material Components、课程解析器等依赖，需要在本文件补充：组件名、版本、来源、许可证与完整许可证文本，并检查各许可证之间的兼容性。

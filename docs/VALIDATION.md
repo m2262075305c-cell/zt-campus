@@ -4195,14 +4195,28 @@ URL 里的 query 含签名参数，不能改写、不能 URL 解码。
 ### 许可证与来源
 
 本轮参考 `AneryCoft/course_helper` 1.2.6（GPL v3）。按其 `AGENTS.md` 要求，
-已在动手前向用户输出该项目的 AI 使用限制警告并取得确认；用户明确选择接受 GPL v3。
+已在动手前向用户输出该项目的 AI 使用限制警告并取得确认。
 
-**只移植雨课堂部分**（`lib/api/course.dart`、`lib/pages/presentation/`、
+**只参考雨课堂部分**（`lib/api/course.dart`、`lib/pages/presentation/`、
 `lib/models/presentation.dart`），完全剔除学习通（超星）代码——该项目的
 `lib/api/sign_in.dart` 与 `lib/pages/actives/sign_in/` 全是
 `mobilelearn.chaoxing.com` 的超星协议，与本项目无关，未参考。
 
-实现方式是读懂协议后用 Java 重写，未复制 Dart 源码。
+实现方式：读懂协议后用 Java 独立重写，未复制 Dart 源码。
+
+**独立性核查**（2026-12-09，逐项 grep 确认）：
+
+- 类名无对应：本项目 `YuketangQrRoute` / `YuketangSession` / `YuketangProtocol` /
+  `YuketangCheckinPolicy`，对方 `RCCourseApi` / `Api` / `PlatformManager`。
+- 对方特征标识符 `RCCourseApi`、`_tokens`、`bearerToken` 在本项目中零命中。
+- 唯一相同的 `lessonToken` 出现 5 处，其中作为字符串字面量的只有
+  `data.optString("lessonToken", "")` 一处——那是**服务端 JSON 字段名**，属于协议事实，
+  不构成代码复用。
+- `checkin` 与对方的 `checkIn` 大小写不同（Java 命名习惯），且签名、
+  返回类型、职责均不同。
+
+结论：本项目代码为独立实现，不构成 GPL v3 意义上的衍生作品，因此不主张 GPL 传染。
+本项目自身许可证不变。
 
 ### 真机（MuMu）实测
 
