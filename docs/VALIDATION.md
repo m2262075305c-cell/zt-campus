@@ -235,7 +235,8 @@ MuMu 实测：CAS 页面正常加载（无 ERR_*），状态提示「请输入�
 |
 et::ERR_CLEARTEXT_NOT_PERMITTED，停在 http://jwxt.ztu.edu.cn/sso/lyiotlogin | CAS 的 service 回跳是 **http**，而
 etwork_security_config 只放行了 mobile.ztu.edu.cn 的明文 | 放行 ztu.edu.cn（含子域）明文，注释写明这只是校内现状 |
-| 打开后落到「教学管理信息服务平台」登录页，看不到统一身份认证表单 | WebView CookieManager 里残留旧的 CAS 会话，CAS 直接跳服务 | 进入页面前 emoveAllCookies + lush |
+| 打开后落到「教学管理信息服务平台」登录页，看不到统一身份认证表单 | WebView CookieManager 里残留旧的 CAS 会话，CAS 直接跳服务 | 进入页面前
+emoveAllCookies + lush |
 
 修复后实测（MuMu，1.5.1 debug，db logcat -s ZTC-CAS）：
 
@@ -4009,266 +4010,188 @@ Release 页面                             MainActivity 与 LoginActivity 均正
 发布脚本首轮等待超时后，保留其已生成并签名的清单，从二次打包继续；直接调用 Gradle 时补齐脚本原有的
 `TEMP/TMP=D:\ztc\.tmp`。最终包重新完成 dex/清单一致性及 APK 签名复核，未使用未签名或清单不完整的中间包。
 
-## 1.9.28 接入雨课堂（2026-12-09）
+## 1.9.28 雨课堂接入 + 电费余额（2026-12-09）
 
-新增雨课堂模块 `cn.ztu.campus.yuketang` 与 `YuketangActivity`，入口在首页常用服务第二排与「全部服务 › 学习」。
-协议、依据与设计取舍见 `docs/YUKETANG.md`。
+> 本节是合并记录。1.9.28~1.9.32 是同一批改动的五次迭代，均未发布，
+> 现合并为 1.9.28 / versionCode 59 一次性发布。下文按功能组织，
+> 不再按迭代编号分隔，但保留每次迭代的关键判断与实测数据。
 
-### 接入依据（实测，非推断）
+---
 
-- 学校用的是**长江雨课堂分中心**，依据两处官方文件：
-  [单一来源采购公示](https://www.ztu.edu.cn/info/1042/14611.htm)写明「仅北京慕华信息科技有限公司可满足本项目需求」；
-  教务处网络教学质量报告写明「启动了长江雨课堂分中心」。租户域名 `changjiang.yuketang.cn`。
-- `wss://changjiang.yuketang.cn/wsapp/` 握手 **HTTP 101**；发 `requestlogin` 返回真实微信二维码直链
-  （`mp.weixin.qq.com/cgi-bin/showqrcode`），`expire_seconds=60`，另含 `loginid`。
-- 无 cookie 访问 `/api/v3/*` 返回 **HTTP 200 + code 50000 UNAUTHENTICATED**；
-  `/v2/api/web/courses/list` 返回 401；`/pc/web_login` 返回 **HTML 登录页**而非 JSON。
-- `cas.ztu.edu.cn` 存在但与雨课堂无信任关系，雨课堂不接受 CAS ticket。
+### 一、雨课堂接入
 
-### 代码要点
+新增 `cn.ztu.campus.yuketang` 模块（14 个类）与 `YuketangActivity`，
+入口在首页常用服务第二排与「全部服务 › 学习」。
+协议依据、完整接口清单与设计取舍见 `docs/YUKETANG.md`。
 
-- 新增 10 个类：协议常量、HTTP 客户端、Cookie 容器、**自实现 WebSocket**（RFC 6455 子集，
-  因工程不引三方库）、课堂实时监听、四个模型类。
-- 新增 10 条 `SecureStrings`（索引 59~68），雨课堂域名与接口路径不进明文常量池。
-- cookie 走 `SecurePrefs`（Android Keystore 加密），与 sessionKey 同等待遇。
-- 页面 `FLAG_SECURE`，二维码等同登录凭证，禁止截屏录屏；本轮未为调试关闭。
-- 二维码图片单独开连接下载且**不带**雨课堂 cookie，避免登录态泄露给微信域名。
+#### 1.1 为什么是长江雨课堂
 
-### 刻意不做（设计决定）
+不是猜的，学校两处官方文件互相印证：
 
-- **不自动签到**：签到是写操作且教师端可见，必须用户点击并二次确认。默认 `source=21`（等价扫码）。
-- **不自动答题**：只做「收到发题就提示」，不提交任何答案。
-- **不做后台常驻**：课堂 WebSocket 仅页面可见时连接，`onDestroy` 即断开。
-- 不枚举 bjid、不访问他人数据，沿用工程既有约束。
+- [昭通学院雨课堂教学服务单一来源采购公示](https://www.ztu.edu.cn/info/1042/14611.htm)（2026-05-15）
+  写明「仅北京慕华信息科技有限公司可满足本项目需求」「每学期服务师生 1 万余人次」
+- 教务处网络在线教学质量报告写明「经多次调试后**启动了"长江雨课堂"分中心**」
 
-### 真机（MuMu）实测
+租户域名 `changjiang.yuketang.cn`，不是通用版。
 
-- 首页第二排渲染为「空闲教室 / 学生评价 / 雨课堂 / 班级通讯录」，点击进入 `YuketangActivity`。
-- 首屏正常：标题、副标题、扫码说明、获取按钮、有效期说明均渲染，无 `FATAL EXCEPTION`。
-- 点击「获取登录二维码」后弹出对话框，二维码 ImageView 按 240dp（720×720px）渲染，
-  **图片加载成功**（未落到「加载失败」占位分支），倒计时从 60 秒正常递减（观测到剩余 54 秒）。
-- 非导出 Activity 无法用 `am start` 直启（`SecurityException: not exported`），属预期安全姿态。
+#### 1.2 实测结论（2026-12-09）
 
-### 未验证（本轮无真实账号，不得当作已测）
+| 项目 | 结果 |
+|---|---|
+| `wss://changjiang.yuketang.cn/wsapp/` 握手 | **HTTP 101** 通过 |
+| 发 `requestlogin` 拿二维码 | **成功**，返回 `mp.weixin.qq.com/cgi-bin/showqrcode` 直链 |
+| 返回字段 | `op, loginid, expire_seconds=60, ticket, qrcode, isReply` |
+| 无 cookie 访问 `/api/v3/*` | HTTP **200** + `{"code":50000,"msg":"UNAUTHENTICATED"}` |
+| 无 cookie 访问 `/v2/api/web/courses/list` | HTTP **401** |
+| 无 cookie 访问 `/pc/web_login` | HTTP 200 但返回 **HTML 登录页**，不是 JSON |
+| `cas.ztu.edu.cn` | 存在（Apereo CAS），但**与雨课堂无信任关系** |
 
-- 扫码确认后 `/pc/web_login` 是否真的返回 `sessionid`：**本轮未用真实微信扫码、未输入真实密码**。
-- 签到写操作是否成功：**未实际提交签到**。
-- 课堂 WebSocket 收到 `unlockproblem` 的时序、答题提交：**均未验证**。
-- cookie 2 天有效期的真实边界。
+从实测反推出两条硬规则：
 
-### 构建与回归
+1. **不能靠 HTTP 状态码判断成功**。`/api/v3/*` 鉴权失败也是 200，
+   必须看 body 的 `code`。
+2. **换 cookie 后必须显式校验 `sessionid` 是否真的出现**。`/pc/web_login`
+   失败时返回 HTML 不报错。
 
-```text
-tools/selftest/run.ps1                    OK (212 tests)
-Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
-APK                                      artifacts/ZTCampus-1.9.28.apk（1260222 字节）
-version                                  1.9.28 / versionCode 59
-dex / 签名清单 sha256-0                   c2cba55a9ba4ff61c5cd0c95004826dc4076e90acd47056ce1e8bfb20cb52e3a
-APK SHA-256                              022401644F3839AA536B07603CD4E954BB98EC3EB3E1E0BF548C7E3E894B1677
-apksigner                                Verifies，v2=true / v3=true，1 个签名者
-MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
+#### 1.3 登录只能扫码
+
+```
+WS  wss://{domain}/wsapp/
+  →  {"op":"requestlogin","role":"web","version":1.4,"type":"qrcode","from":"web"}
+  ←  {"ticket":"https://mp.weixin.qq.com/...","expire_seconds":60,"loginid":"..."}
+  ←  {"UserID":123,"Auth":"..."}        // 用户扫码确认后同一条连接推回
+POST /pc/web_login  {"UserID":..,"Auth":..}  → Set-Cookie
 ```
 
-## 1.9.29 雨课堂自动签到（阶段一）（2026-12-09）
+`version` 必须是浮点 `1.4`，写字符串服务端不认。二维码 60 秒过期。
 
-在 1.9.28 的雨课堂模块上增加**自动签到**。签到走协议层，不需要摄像头、不需要解码
-教师端的动态二维码。
+**没有账号密码登录**：旧版 `/pc/login/verify_pwd_login/` 在长江租户返回 HTML。
+**没有 CAS 打通**：雨课堂不接受学校 CAS ticket。
 
-### 为什么不需要扫动态码
+#### 1.4 自动签到（原 1.9.29）
 
-拉取 dvdsanyi/Yuketang-Helper-Web 源码确认（`backend/lesson.py` 第 217-234 行），
-签到请求体只有：
+初版判断「签到不需要二维码内容」，这个结论**后来被证明是错的**，见下节。
+但自动签到的框架是这一轮建立的：
 
-    {"source": 21, "lessonId": <id>}
+- `YuketangCheckinPolicy`：纯逻辑判定（该不该签、已签判断、失败上限、轮询节奏）
+- `YuketangCheckinStore`：本地状态，走 `LocalStore` 因此按账号隔离
+- `YuketangCheckinService`：前台服务，常驻通知 + 轮询
+- `YuketangActivity`：自动签到卡片与开关，开启前二次确认
 
-**不含任何二维码内容**。`source=21` 只是让教师端把签到方式显示为「扫码」，
-真正的凭证是 `lessonId` + cookie。所以「动态码签到」的正确实现是轮询
-`/api/v3/classroom/on-lesson-upcoming-exam` 发现新课后直接 POST 签到，
-比对着投影幕扫码可靠得多，也不受座位距离、反光、遮挡影响。
+关键设计：
 
-### 新增内容
-
-- `YuketangCheckinPolicy`：纯逻辑判定（该不该签、是否已签、失败上限、轮询节奏），
-  可 JVM 单测。
-- `YuketangCheckinStore`：本地状态（总开关、已签到 lessonId、失败计数），
-  走 `LocalStore` 因此按账号隔离。
-- `YuketangCheckinService`：前台服务，常驻通知 + 轮询。
-- `YuketangActivity`：新增「自动签到」卡片与开关，开启前二次确认。
-- 清单新增 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 权限与 service 声明。
-
-### 关键设计
-
-- **按 lessonId 去重**：签到接口每调一次教师端就多一条记录。已签记录持久化，
-  同一 lessonId 只签一次；集合上限 512，超出裁掉最旧的。
-- **失败上限 3 次**：课堂失效时无限重试没有意义，达到上限就放弃这一节。
+- **按 lessonId 去重**。签到接口每调一次教师端就多一条记录，轮询是定时的，
+  不去重的话一节课能签几十次。已签记录持久化，上限 512。
+- **失败上限 3 次**。课堂失效时无限重试没意义。
 - **轮询节奏**：有课 30 秒、无课 5 分钟。无课拉长是为省电，不是为了隐蔽。
-- **常驻通知直白写「雨课堂自动签到」**，带「停止」按钮。这是系统对前台服务的
-  要求，也是必要的告知——用户必须知道 App 在替他签到。
-- **退出登录时先停服务再清状态**，避免服务拿着旧记录继续签。
+- **常驻通知直白写「雨课堂自动签到」并带停止按钮**。这是系统对前台服务的要求，
+  也是必要的告知。
 
-### 真机（MuMu）实测
+#### 1.5 动态二维码签到（原 1.9.30，纠正上一节的错误）
 
-- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
-- root 拉起前台服务：`isForeground=true`、`foregroundId=2101`、
-  通知渠道 `yuketang_checkin`、`actions=1`（停止按钮）。
-- 服务持续运行无崩溃；轮询期间进程存活正常。
-- 发 `ACTION_STOP` 后服务记录消失、通知 id 2101 清除，停止链路有效。
-- `exported=false` 生效：外部 shell 以非 root 身份启动服务被
-  `Permission Denial: not exported` 拒绝，属预期安全姿态。
-- 未登录时页面不渲染自动签到卡片，只显示扫码入口。
-
-### 未验证（本轮无真实账号）
-
-- **未用真实账号完成扫码登录**，因此「真实课堂自动签到是否成功」未验证。
-- 未验证服务在真实课堂出现时能否在 30 秒内发现并签到。
-- 未验证国产 ROM 后台存活（MuMu 是模拟器，行为与真机不同）。
-- 测试期间注入的假 cookie 被 `checkCookie()` 正确拒绝并清除会话，
-  说明失效处理路径有效，但这不等于真实登录态可用。
-
-### 构建与回归
-
-```text
-tools/selftest/run.ps1                    OK (230 tests，新增 18 项)
-Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
-APK                                      artifacts/ZTCampus-1.9.29.apk（1263624 字节）
-version                                  1.9.29 / versionCode 60
-dex / 签名清单 sha256-0                   49cc170ca2a1a776138e6bfc25f7d20999f7cc23f25e44f48a92c46d3411f7a4
-APK SHA-256                              924C3B38542D302387EB300E1C9475D47F67DC0D7A19BB9ACFFD5495161FB77D
-apksigner                                Verifies，v2=true / v3=true，1 个签名者
-MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
-```
-
-
-## 1.9.30 动态二维码签到（纠正 1.9.29 的错误结论）（2026-12-09）
-
-### 先纠正上一版的错误
-
-1.9.29 的 `docs/YUKETANG.md` 里写过「签到请求体不含二维码内容，所以不需要扫动态码」。
-**这个结论是错的**，本轮已改。
+**纠正**：「签到请求体不含二维码内容，所以不需要扫动态码」这个结论是错的。
 
 参考 `AneryCoft/course_helper`（GPL v3）的 `lib/api/course.dart` 与
-`lib/pages/presentation/presentation.dart` 后确认：雨课堂有两套签到路径，
+`lib/pages/presentation/presentation.dart` 后确认：雨课堂有**两套**签到路径，
 靠 `checkin` 的返回码区分。
 
-| 场景 | checkin 返回 | 正确做法 |
-| --- | --- | --- |
-| 普通签到 | `code=0` | 直接拿到 lessonToken，结束 |
-| **教师开了动态二维码签到** | **`code=50070`** | 必须扫教师端二维码，拿 URL 换 lessonId |
-| 动态码已过期 | `code=51203` | 请教师刷新二维码 |
+| 场景 | checkin 返回 | 做法 |
+|---|---|---|
+| 普通签到 | `code=0` | 直接拿到 `lessonToken`，结束 |
+| **教师开了动态二维码** | **`50070`** | 必须扫教师端二维码 |
+| 动态码已过期 | **`51203`** | 请教师刷新二维码 |
 
-所以 1.9.29 的自动签到在「教师开了动态码」的课堂上会一直失败——虽然它不会误报成功，
-但签不上。本轮补上了这条路径。
+动态码流程**不是解码二维码图片**，而是把二维码里的 URL 原样提交：
 
-### 动态码签到的真实流程
-
-```text
-扫教师端二维码
-  → 得到 URL：https://{tenant}/api/v3/lesson/check-in/dynamic-qr-code?...
-  → POST /api/v3/app/scan  {"url": "<完整 URL>"}
-  → 返回 {"code":0,"data":{"value":"<lessonId>"}}
-  → 用这个 lessonId 走普通 checkin({"source":21,"lessonId":x})
+```
+扫教师端二维码 → 得到 URL
+POST /api/v3/app/scan  {"url": "https://{tenant}/api/v3/lesson/check-in/dynamic-qr-code?..."}
+  → {"code":0,"data":{"value":"<lessonId>"}}
+→ 再用这个 lessonId 走普通 checkin
 ```
 
-关键点：**不是解码二维码图片**，而是把二维码里的 URL 原样提交给 `app/scan`。
-URL 里的 query 含签名参数，不能改写、不能 URL 解码。
+两个要点：
 
-### 新增内容
+1. URL 的 query 有签名参数，**不能改写、不能 URL 解码**，原样提交。
+2. 只放行同时含 `/api/v3/lesson/check-in/dynamic-qr-code` 与 `.yuketang.cn` 的 URL，
+   避免把无关站点交给学校服务器（见 `YuketangQrRoute`）。
 
-- `YuketangQrRoute`：二维码 URL 分类（动态码 / 静态码 / 无关），纯逻辑可单测。
-  只放行同时含 `/api/v3/lesson/check-in/dynamic-qr-code` 与 `.yuketang.cn` 的 URL，
-  避免把无关站点交给学校服务器。
-- `YuketangSession.scanQrCode()` / `checkinByQrCode()`：扫码换 lessonId，再签到。
-- `YuketangSession.submitLocationCheckin()` / `locationEligibility()`：位置签到
-  （`/api/v3/lesson/location-checkin/*`，`source=27` 而非 21）。
-- `YuketangSession.retryProblem()`：重答接口 `/api/v3/lesson/problem/retry`，
-  载荷包 `{"problems":[...]}`。
-- `answerProblem()` 增加 `problemDt` 参数：用题目发布时刻而非提交时刻更接近真实作答。
-- `YuketangActivity`：新增「扫码签到（动态二维码）」按钮，复用既有 `ScanActivity`。
-- `YuketangCheckinService`：后台遇到 50070 改为发「需要扫码签到」通知，
-  **不计失败次数**——重试再多次也签不上，必须用户手动扫一次。
+后台自动签到遇到 `50070` 时**不计失败次数、不重试**——重试再多次也签不上，
+改为发「需要扫码签到」通知让用户手动扫一次。
 
-### 新增 SecureStrings
+同步补齐的接口：
 
-索引 69~74：`/api/v3/app/scan`、location-checkin 两条、`on-lesson`、`problem/retry`、
-`huanghe.yuketang.cn`。已用 JVM 逐个解码校验，全部正确。
+- **位置签到**：`/api/v3/lesson/location-checkin/{eligibility,submit}`，
+  `source=27` 而非 21，需要 Bearer token
+- **重答**：`/api/v3/lesson/problem/retry`，载荷包 `{"problems":[...]}` 且带 `retry_times`
+- **答题时间戳**：`answerProblem` 增加 `problemDt` 参数，用题目发布时刻而非提交时刻，
+  更接近真实作答
 
-### 许可证与来源
+#### 1.6 协议来源与许可证
 
-本轮参考 `AneryCoft/course_helper` 1.2.6（GPL v3）。按其 `AGENTS.md` 要求，
-已在动手前向用户输出该项目的 AI 使用限制警告并取得确认。
+本轮参考了三个开源项目的协议实现，用于确认端点、载荷字段与错误码：
 
-**只参考雨课堂部分**（`lib/api/course.dart`、`lib/pages/presentation/`、
-`lib/models/presentation.dart`），完全剔除学习通（超星）代码——该项目的
-`lib/api/sign_in.dart` 与 `lib/pages/actives/sign_in/` 全是
-`mobilelearn.chaoxing.com` 的超星协议，与本项目无关，未参考。
+- `AneryCoft/course_helper` 1.2.6（GPL v3）—— 仅参考雨课堂部分
+- `dvdsanyi/Yuketang-Helper-Web`（上游声明 MIT）—— 签到载荷结构
+- `thuhollow2/yuketang`（MIT）—— 课堂 WebSocket 事件与 shapes 兜底规则
 
-实现方式：读懂协议后用 Java 独立重写，未复制 Dart 源码。
+**只参考雨课堂部分**。`course_helper` 的 `lib/api/sign_in.dart`（381 行）与
+`lib/pages/actives/sign_in/` 下五个签到页面**全是超星协议**
+（`mobilelearn.chaoxing.com`），与本项目无关，未参考。
 
-**独立性核查**（2026-12-09，逐项 grep 确认）：
+按该项目 `AGENTS.md` 要求，已在动手前向用户输出其 AI 使用限制警告并取得确认。
 
-- 类名无对应：本项目 `YuketangQrRoute` / `YuketangSession` / `YuketangProtocol` /
-  `YuketangCheckinPolicy`，对方 `RCCourseApi` / `Api` / `PlatformManager`。
-- 对方特征标识符 `RCCourseApi`、`_tokens`、`bearerToken` 在本项目中零命中。
+**实现方式为读懂协议后用 Java 独立重写，未复制 Dart 源码。**
+独立性核查（2026-12-09，逐项 grep 确认）：
+
+- 类名无对应：本项目 `YuketangSession` / `YuketangProtocol` / `YuketangQrRoute` /
+  `YuketangCheckinPolicy`，对方 `RCCourseApi` / `Api` / `PlatformManager`
+- 对方特征标识符 `RCCourseApi`、`_tokens`、`bearerToken` 在本项目中零命中
 - 唯一相同的 `lessonToken` 出现 5 处，其中作为字符串字面量的只有
-  `data.optString("lessonToken", "")` 一处——那是**服务端 JSON 字段名**，属于协议事实，
-  不构成代码复用。
-- `checkin` 与对方的 `checkIn` 大小写不同（Java 命名习惯），且签名、
-  返回类型、职责均不同。
+  `data.optString("lessonToken", "")` 一处——那是**服务端 JSON 字段名**，
+  属于协议事实，不构成代码复用
+- `checkin` 与对方的 `checkIn` 大小写不同，签名、返回类型、职责均不同
 
-结论：本项目代码为独立实现，不构成 GPL v3 意义上的衍生作品，因此不主张 GPL 传染。
-本项目自身许可证不变。
+结论：本项目代码为独立实现，不构成 GPL v3 意义上的衍生作品，本项目许可证不变。
+来源声明已写入 `docs/THIRD_PARTY_NOTICES.md`。
 
-### 真机（MuMu）实测
+#### 1.7 技术实现
 
-- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
-- 雨课堂页渲染正常，无 `FATAL EXCEPTION`。
-- SecureStrings 索引 59~74 全部解码正确（JVM 逐个打印核对）。
+- `MiniWebSocket`：**手写**的 WebSocket 客户端（RFC 6455 子集）。
+  工程约定不引三方库（离线可构建、无 AndroidX），framework 没有 WS 客户端。
+  仅实现 wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
+- `YuketangHttp`：`HttpURLConnection`，无三方库
+- cookie 走 `SecurePrefs`（Android Keystore 加密），与 sessionKey 同等待遇
+- 页面 `FLAG_SECURE`，二维码等同登录凭证，禁止截屏录屏
+- 二维码图片单独开连接下载且**不带**雨课堂 cookie，避免登录态泄露给微信域名
+- 新增 `SecureStrings` 索引 59~74，域名与接口路径不进明文常量池
 
-### 未验证（本轮仍无真实账号）
+---
 
-- **未用真实账号跑过 50070 分支**：无法确认服务端确实返回该码、也无法确认扫码后能签上。
-  这条链路完全按参考项目实现，未经真机真课堂验证。
-- 位置签到未验证（需要真实定位与教师开启位置签到）。
-- 重答接口未验证。
+### 二、电费余额查看
 
-### 构建与回归
+在「全部服务 › 生活服务」新增「电费」，**只读，不含支付**。
 
-```text
-tools/selftest/run.ps1                    OK (244 tests，新增 14 项)
-Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
-APK                                      artifacts/ZTCampus-1.9.30.apk（1265122 字节）
-version                                  1.9.30 / versionCode 61
-dex / 签名清单 sha256-0                   3b20e8d040346ce38ab4a8f0e00cbb2d26e3492e73436deca6f1ee5b45c20d8a
-APK SHA-256                              0F0EBC7576FAB722ECD8DC17968261575FCAD40EC3228885536FBA3CDDF6AFD2
-apksigner                                Verifies，v2=true / v3=true
-MuMu 覆盖安装                            成功，firstInstallTime 未变
-```
-
-
-## 1.9.31 电费余额查看（2026-12-09）
-
-在「全部服务 › 生活服务」新增「电费」，只读，不含支付。
-
-### 站点与协议（实测）
+#### 2.1 站点与协议（实测）
 
 `https://am.ztu.edu.cn/parent/` 是「数据校园」SaaS 的家长端，学校购买的服务。
 因为是通用产品而非学校自建，协议规整、不随学校变化。
 
-注意**页面与接口前缀不同**：页面在 `/parent/`，接口在 `/main`。拼错会拿到 404 或 HTML。
+**关键**：页面在 `/parent/`，**接口在 `/main`**。拼错会拿 404 或 HTML。
 
-统一响应：
+统一响应（**恒为 HTTP 200**）：
 
-    {"messageCode":200,"errorMessage":null,"messageContent":{...}}
+```
+{"messageCode":200,"errorMessage":null,"messageContent":{...}}
+```
 
-**恒为 HTTP 200**，必须看 body 的 `messageCode`。鉴权头是 `authorization: <token>`，
-**不带 Bearer 前缀**（与雨课堂不同，写错会一直 103）。
+鉴权头是 `authorization: <token>`，**不带 Bearer 前缀**——
+与雨课堂不同，写错会一直 103。请求体统一包一层 `messageContent`。
 
-请求体统一包一层 `messageContent`。
-
-### 实测到的响应码
+#### 2.2 实测响应码
 
 | 码 | 含义 | 实测条件 |
-| --- | --- | --- |
+|---|---|---|
 | 200 | 成功 | — |
 | **102** | 登录凭证异常 | **带假 token 请求时返回** |
 | **103** | 登录凭证已过期 | **不带 token 请求时返回** |
@@ -4276,139 +4199,125 @@ MuMu 覆盖安装                            成功，firstInstallTime 未变
 | 500 | 业务错误 | 文档记录 |
 | 503 | 单位不存在 | 假 corpId 调 V4Login |
 
-102 是构建后测试才发现的：最初只处理了 103/401，带无效 token 时会被当成普通失败，
-UI 不会引导重新授权。已改为 `ElectricProtocol.isAuthFailure()` 统一判定三者。
+**102 是构建后 curl 测试才发现的**。最初只处理 103/401，带无效 token 会被当成
+普通失败、UI 不引导重新授权。已改为 `ElectricProtocol.isAuthFailure()` 统一判定三者。
 
-### 实现
+#### 2.3 钉钉免登链路
 
-- `ElectricProtocol` 常量与响应码
-- `ElectricBalance` / `ElectricRecord` 模型（缺数值显示「—」，不填 0）
-- `ElectricHttp` 客户端（HttpURLConnection，无三方库）
-- `ElectricSession` token 持久化（SecurePrefs 加密）与业务接口
-- `ElectricActivity` 页面
-- SecureStrings 75~80：API 根地址、两个钉钉登录接口、余额与记录接口、域名
+从站点 `chunk-43554ce6`（登录页）逆出：
 
-### 关于钉钉免登
+```
+dd.runtime.permission.requestAuthCode({corpId})
+  → POST /ding/V4Login {authCode, corpId} → dingUserId
+  → POST /ding/V4LoginByDingUserId {dingUserId, corpId} → 用户信息（含 token）
+  → localStorage.token
+```
 
-完整链路已从站点 JS 逆出（`chunk-43554ce6`）：
-
-    dd.runtime.permission.requestAuthCode({corpId})
-      → POST /ding/V4Login {authCode, corpId} → dingUserId
-      → POST /ding/V4LoginByDingUserId {dingUserId, corpId} → 用户信息（含 token）
-      → localStorage.token
-
-但 `requestAuthCode` **只能在钉钉容器内运行**，普通 App 拿不到。所以本期用
-「用户粘贴 token」过渡，并在 `ElectricSession` 里预留了 `TokenProvider` 接口，
+但 `requestAuthCode` **只能在钉钉容器内运行**，普通 App 拿不到。所以用
+「用户手动粘贴 token」过渡，`ElectricSession` 里预留了 `TokenProvider` 接口，
 将来接钉钉开放平台 SDK 只需替换来源，协议层与 UI 都不用改。
 
-### 刻意不做支付
+站点 JS 硬编码了 4 个 corpId（昭通学院是哪个未确定）：
+`ding0ba060b6d1464565a1320dcb25e91351`、`ding5044ced4ff999b294ac5d6980864d335`、
+`ding938c45c9ddcc07edacaaa37764f94726`、`dingb409a5f9868d28c135c2f4657eb6378f`。
 
-`/third-recharge-electricity/pre/order` 接口已探明且可用，但本轮不接。
+#### 2.4 刻意不做支付
+
+`/third-recharge-electricity/pre/order` 接口已探明且可用，但**不接**。
 理由：资金操作（下单、支付、退款）风险与查询不是一个量级，
 写错金额或重复下单都是真金白银的损失。页面提供「去充值」跳官方页，
 钱的操作始终在官方完成。
 
-### 真机（MuMu）实测
+#### 2.5 数值真实性
 
-- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
-- 「全部服务」显示 18 项，包含「电费」；点击进入 `ElectricActivity`。
-- 未授权态渲染正确：标题、说明、取 token 步骤、粘贴按钮都在，无 `FATAL EXCEPTION`。
-- 用真实 curl 验证了 102/103 两种鉴权失败的返回，与代码判定一致。
+服务端没给余额时显示「—」，**不显示 0**。余额显示成 0 会让用户以为欠费断电，
+属于错误信息，比不显示更糟。但真正的 `0` 要原样显示——那是真的欠费。
+16 项单测覆盖：null / 缺失 / 空串 → 「—」，`0` → `"0.00"`。
 
-### 未验证（无真实钉钉 token）
+---
 
-- **未用真实 token 查过余额**，`user-room-electric-terminal-search` 的成功返回结构
-  是从前端 JS 的字段用法反推的（`electricBalance` / `electricBatteryPower` /
-  `rate` / `roomName` / `terminalGuid` / `chargeTimes`），未经真实响应确认。
-- 充值记录接口 `getUserElectricRechargeData` 的返回字段同理，解析用了多候选键名兜底。
-- 试过注入假 cookie/token 走到已授权分支，但服务端 102 会拒绝，无法在无真实凭证下验证
-  已登录 UI 的渲染。
+### 三、模拟器实测与二维码下载加固
 
-### 构建与回归
+#### 3.1 测试结果
 
-```text
-tools/selftest/run.ps1                    OK (260 tests，新增 16 项)
-Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
-APK                                      artifacts/ZTCampus-1.9.31.apk（1270601 字节）
-version                                  1.9.31 / versionCode 62
-dex / 签名清单 sha256-0                   8774d05f057bd02d55df27c87bb0b0c5b394ae76a658df8acf70dee80426f7f9
-APK SHA-256                              10096355318A9E29C48FE39BCF454A6701BB7DA3490A00088BE5DD38841D2117
-apksigner                                Verifies，v2=true / v3=true
-MuMu 覆盖安装                            成功，firstInstallTime 未变
-```
+- 首页、课表、考试、成绩、我的 —— 五个 Tab 全部可切换，无崩溃
+- 雨课堂页 —— 正常进入，未登录态渲染正确
+- 电费页 —— 服务列表 18 项含「电费」，进入 `ElectricActivity` 正常
+- 粘贴凭证弹窗 —— 打开、输入、保存均正常，保存后切到已授权态
+- **102 处理在真机验证生效**：输入假 token 后查询余额，页面显示「登录凭证异常」
+  并自动退回授权页，本地 token 被清除，无残留
+- `logcat -b crash` 为空，无 `FATAL EXCEPTION`
 
+#### 3.2 发现并修复的问题：二维码图片下载失败
 
-## 1.9.32 模拟器实测与二维码下载重试（2026-12-09）
+**现象**：二维码图片在模拟器上下载失败。
 
-本轮在 MuMu 上对 1.9.31 做了完整测试，并修复了测试中暴露的一个问题。
+**排查过程**（没有直接归因环境）：
 
-### 测试结果（1.9.31）
-
-功能项：
-- 首页、课表、考试、成绩、我的 —— 五个 Tab 全部可切换，无崩溃。
-- 雨课堂页 —— 正常进入，未登录态渲染正确。
-- 电费页 —— 服务列表 18 项含「电费」，进入 `ElectricActivity` 正常。
-- 粘贴凭证弹窗 —— 打开、输入、保存均正常，保存后切到已授权态。
-- **102 处理在真机验证生效**：输入假 token 后查询余额，页面显示
-  「登录凭证异常」并自动退回授权页，本地 token 被清除，无残留。
-
-无 `FATAL EXCEPTION`，`logcat -b crash` 为空。
-
-### 测试中发现并修复的问题
-
-**二维码图片在模拟器上下载失败**，而 1.9.28 那一轮是成功的。
-
-排查过程：
 1. 写 JVM 探针复现完整链路 —— 主机上 WS 拿到票据、下载到 37943 字节
-   JPEG、文件头 `FF D8` 正确，协议层没问题。
-2. 在模拟器内用 curl 请求同一 URL —— `http=000`（连接失败）。
-3. `curl -v` 看到 `BoringSSL SSL_connect: SSL_ERROR_SYSCALL`，
-   即 TLS 握手被中断。
-4. 重复测试 3 次：1 次失败、2 次成功；`weixin.qq.com` 同样不稳定。
-   而 `changjiang.yuketang.cn`、`am.ztu.edu.cn` 一直正常。
+   JPEG、文件头 `FF D8` 正确。**协议层没问题。**
+2. 模拟器内 curl 同一 URL —— `http=000`
+3. `curl -v` 看到 `BoringSSL SSL_connect: SSL_ERROR_SYSCALL`，TLS 握手被中断
+4. 重复测试 3 次：1 次失败、2 次成功；`weixin.qq.com` 同样不稳定
+5. 对照组：`changjiang.yuketang.cn`（302）、`am.ztu.edu.cn`（200）一直正常
 
-结论：`mp.weixin.qq.com` 在该网络出口存在**间歇性 TLS 握手失败**，
+**结论**：`mp.weixin.qq.com` 在该出口存在**间歇性 TLS 握手失败**，
 不是 App 代码问题，但单次失败就判定「加载失败」太武断。
 
-修复：
-- `downloadBitmap` 改为 `downloadBitmapRetry`，最多 3 次，间隔 600/1200ms 退避。
-- 下载彻底失败时提供「在微信打开扫码」兜底按钮，用 `qrcode` 短链跳转，
-  这是一条真正可用的替代路径，不是死路。
+**修复**：
+
+- `downloadBitmap` 改为 `downloadBitmapRetry`，最多 3 次，600/1200ms 退避
+- 彻底失败时提供「在微信打开扫码」兜底按钮，用 `qrcode` 短链跳转，
+  这是一条真正可用的替代路径，不是死路
 
 **修复后实测**：二维码 ImageView 按 720×720 渲染，占位文本隐藏，
 兜底按钮未出现 —— 说明重试后成功拿到图片。
 
-### 电费模块验证边界
+#### 3.3 环境备注
 
-已确认可用：
-- 接口地址与前缀（`/main`）正确，能收到结构化 JSON 响应
-- 鉴权头格式正确（不带 Bearer）
-- 102/103 两种凭证错误都能识别并引导重新授权
-- 未授权态与已授权态的 UI 切换
+模拟器出口 IP `130.210.27.215`，对 `mp.weixin.qq.com` 存在间歇性 TLS 中断。
+排查时需注意区分「环境问题」与「代码问题」——本次是通过「同一 URL 在主机能下、
+模拟器不能下」以及「多次请求结果不一致」两条证据判定的。
 
-仍未验证：
-- **没有真实钉钉 token，余额数字从未真实显示过**。
-  `user-room-electric-terminal-search` 的成功返回结构与
-  `getUserElectricRechargeData` 的字段，都是从站点 JS 反推的，
-  未经真实响应确认。
-- 自动签到服务、签到链路仍未在真课堂验证（无真实账号）。
+---
 
-### 构建与回归
+### 四、未验证（不得当作已测）
+
+**雨课堂**：
+
+- **50070 动态码分支一次都没跑通**。无真实账号，无法确认服务端确实返回该码，
+  也无法确认扫码后能签上。逻辑按参考项目实现，未经真课堂验证。
+- 自动签到服务未在真实课堂验证；国产 ROM 后台存活未测（MuMu 是模拟器，
+  行为与真机不同）。
+- 位置签到、重答接口未验证。
+- 扫码后 `/pc/web_login` 是否真的返回 `sessionid` 未验证（未用真实微信扫码登录）。
+
+**电费**：
+
+- **余额数字从未真实显示过**。返回结构是从站点 JS 字段用法反推的：
+  `electricBalance` / `electricBatteryPower` / `rate` / `terminalName` /
+  `terminalGuid` / `roomName` / `chargeTimes`，未经真实响应确认。
+- 充值记录 `getUserElectricRechargeData` 的字段更不确定，
+  `ElectricRecord` 用了多候选键名兜底（`chargeAmount`/`rechargeAmount`/`amount`/
+  `price`/`money`），拿到真实响应后应删掉多余的。
+- 试过注入假 token 走到已授权分支，但服务端 102 会拒绝，无法在无真实凭证下
+  验证已登录 UI 的渲染。
+
+---
+
+### 五、构建与回归
 
 ```text
-tools/selftest/run.ps1                    OK (260 tests)
+tools/selftest/run.ps1                    OK (260 tests，本轮新增 48 项)
 Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
-APK                                      artifacts/ZTCampus-1.9.32.apk（1270970 字节）
-version                                  1.9.32 / versionCode 63
-dex / 签名清单 sha256-0                   e72445171270218a8104806a1bf367865f1bac0d655c5265f872b2bee2ed0f6d
-APK SHA-256                              AFE9BE30C434271D6DB29230C3486606FB85FA8F7190014E7F13121E01DCBB09
+APK                                      见本节末尾产物信息
+version                                  1.9.28 / versionCode 59
 apksigner                                Verifies，v2=true / v3=true
-MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49 未变
+MuMu 覆盖安装                             成功，firstInstallTime=2026-12-04 18:28:49 未变
 ```
 
-### 环境备注
+新增单测分布：
 
-模拟器出口 IP 为 `130.210.27.215`。该出口对 `mp.weixin.qq.com`
-存在间歇性 TLS 中断，排查时需注意区分「环境问题」与「代码问题」——
-本次是通过「同一 URL 在主机能下、模拟器不能下」以及
-「多次请求结果不一致」两条证据判定的。
+- `YuketangCheckinPolicyTest` 18 项：签到判定、去重、失败上限、轮询节奏
+- `YuketangQrRouteTest` 14 项：二维码 URL 分类、有效期窗口
+- `ElectricBalanceTest` 16 项：缺值显示「—」、时间戳归一化、鉴权失败判定

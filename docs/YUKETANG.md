@@ -84,7 +84,7 @@ POST /pc/web_login  {"UserID":..,"Auth":..}  → Set-Cookie
 - `data.identityId` → WebSocket hello 的 `userid`
 - 响应头 `Set-Auth` → 后续接口的 `Authorization: Bearer ...`（每次响应都可能刷新）
 
-### 动态二维码签到（1.9.30 补充）
+### 动态二维码签到
 
 **注意**：这里有一条容易搞错的岔路。雨课堂有两套签到，靠 `checkin` 的返回码区分：
 
@@ -111,7 +111,7 @@ POST /api/v3/app/scan  {"url": "https://{tenant}/api/v3/lesson/check-in/dynamic-
 
 后台自动签到遇到 `50070` 时不做重试——重试再多次也签不上，改为发通知让用户手动扫一次。
 
-### 位置签到（1.9.30 补充）
+### 位置签到
 
 与普通签到是不同接口，`source` 用 **27** 而不是 21：
 
@@ -122,7 +122,7 @@ POST /api/v3/lesson/location-checkin/submit
      {"lat":"..","lng":"..","lessonId":"..","source":27,"address":".."}
 ```
 
-### 重答（1.9.30 补充）
+### 重答
 
 已提交过的题要改答案，走另一个接口，载荷包一层：
 
