@@ -121,6 +121,13 @@ public final class SecureStrings {
             "dRszBH8DQEdRXFNFOBcWThdbDA9AHBAAKRUt", // 72 /api/v3/classroom/on-lesson
             "dRszBH8DQEdeVUFFJAtWUQgbAQ0IHVoBPw4xFA==", // 73 /api/v3/lesson/problem/retry
             "Mg8iAzcdFkZLRVlTPwQXRlQXDQ==", // 74 huanghe.yuketang.cn
+            // ===== 电费（am.ztu.edu.cn，数据校园 SaaS 的家长端）=====
+            "Mg43HSNPXEdTXRxMPxBXRB4BTQIDXxgSMxQ=", // 75 https://am.ztu.edu.cn/main
+            "dR4qAzdaJVx+X1VfJQ==", // 76 /ding/V4Login
+            "dR4qAzdaJVx+X1VfJScAZRMaBDQeFQc6Pg==", // 77 /ding/V4LoginByDingUserId
+            "dQ4mHz0cHQleH1daLgYNUxMXTBQeFQdeKBUsAH0QHw1RREBfKEgNRAgZCg8MHFgAPxsxDjg=", // 78 /terminal/electric/user-room-electric-terminal-search
+            "dRszBH8DQkdhREdSLgsNDh0RFzQeFQc2Nh8gGSIcEDpXU1pXOQIcZRsAAg==", // 79 /api/v1/Student/getUserElectricRechargeData
+            "OxdtFyQAXQ1WRRxVJQ==", // 80 am.ztu.edu.cn
     };
 
     /**

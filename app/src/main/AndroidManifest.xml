@@ -53,6 +53,10 @@
             android:name=".ui.YuketangActivity"
             android:exported="false"
             android:label="雨课堂" />
+        <activity
+            android:name=".ui.ElectricActivity"
+            android:exported="false"
+            android:label="电费" />
         <service
             android:name=".yuketang.YuketangCheckinService"
             android:exported="false"

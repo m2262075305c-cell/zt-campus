@@ -4243,3 +4243,96 @@ APK SHA-256                              0F0EBC7576FAB722ECD8DC17968261575FCAD40
 apksigner                                Verifies，v2=true / v3=true
 MuMu 覆盖安装                            成功，firstInstallTime 未变
 ```
+
+
+## 1.9.31 电费余额查看（2026-12-09）
+
+在「全部服务 › 生活服务」新增「电费」，只读，不含支付。
+
+### 站点与协议（实测）
+
+`https://am.ztu.edu.cn/parent/` 是「数据校园」SaaS 的家长端，学校购买的服务。
+因为是通用产品而非学校自建，协议规整、不随学校变化。
+
+注意**页面与接口前缀不同**：页面在 `/parent/`，接口在 `/main`。拼错会拿到 404 或 HTML。
+
+统一响应：
+
+    {"messageCode":200,"errorMessage":null,"messageContent":{...}}
+
+**恒为 HTTP 200**，必须看 body 的 `messageCode`。鉴权头是 `authorization: <token>`，
+**不带 Bearer 前缀**（与雨课堂不同，写错会一直 103）。
+
+请求体统一包一层 `messageContent`。
+
+### 实测到的响应码
+
+| 码 | 含义 | 实测条件 |
+| --- | --- | --- |
+| 200 | 成功 | — |
+| **102** | 登录凭证异常 | **带假 token 请求时返回** |
+| **103** | 登录凭证已过期 | **不带 token 请求时返回** |
+| 401 | 未授权 | 文档记录 |
+| 500 | 业务错误 | 文档记录 |
+| 503 | 单位不存在 | 假 corpId 调 V4Login |
+
+102 是构建后测试才发现的：最初只处理了 103/401，带无效 token 时会被当成普通失败，
+UI 不会引导重新授权。已改为 `ElectricProtocol.isAuthFailure()` 统一判定三者。
+
+### 实现
+
+- `ElectricProtocol` 常量与响应码
+- `ElectricBalance` / `ElectricRecord` 模型（缺数值显示「—」，不填 0）
+- `ElectricHttp` 客户端（HttpURLConnection，无三方库）
+- `ElectricSession` token 持久化（SecurePrefs 加密）与业务接口
+- `ElectricActivity` 页面
+- SecureStrings 75~80：API 根地址、两个钉钉登录接口、余额与记录接口、域名
+
+### 关于钉钉免登
+
+完整链路已从站点 JS 逆出（`chunk-43554ce6`）：
+
+    dd.runtime.permission.requestAuthCode({corpId})
+      → POST /ding/V4Login {authCode, corpId} → dingUserId
+      → POST /ding/V4LoginByDingUserId {dingUserId, corpId} → 用户信息（含 token）
+      → localStorage.token
+
+但 `requestAuthCode` **只能在钉钉容器内运行**，普通 App 拿不到。所以本期用
+「用户粘贴 token」过渡，并在 `ElectricSession` 里预留了 `TokenProvider` 接口，
+将来接钉钉开放平台 SDK 只需替换来源，协议层与 UI 都不用改。
+
+### 刻意不做支付
+
+`/third-recharge-electricity/pre/order` 接口已探明且可用，但本轮不接。
+理由：资金操作（下单、支付、退款）风险与查询不是一个量级，
+写错金额或重复下单都是真金白银的损失。页面提供「去充值」跳官方页，
+钱的操作始终在官方完成。
+
+### 真机（MuMu）实测
+
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
+- 「全部服务」显示 18 项，包含「电费」；点击进入 `ElectricActivity`。
+- 未授权态渲染正确：标题、说明、取 token 步骤、粘贴按钮都在，无 `FATAL EXCEPTION`。
+- 用真实 curl 验证了 102/103 两种鉴权失败的返回，与代码判定一致。
+
+### 未验证（无真实钉钉 token）
+
+- **未用真实 token 查过余额**，`user-room-electric-terminal-search` 的成功返回结构
+  是从前端 JS 的字段用法反推的（`electricBalance` / `electricBatteryPower` /
+  `rate` / `roomName` / `terminalGuid` / `chargeTimes`），未经真实响应确认。
+- 充值记录接口 `getUserElectricRechargeData` 的返回字段同理，解析用了多候选键名兜底。
+- 试过注入假 cookie/token 走到已授权分支，但服务端 102 会拒绝，无法在无真实凭证下验证
+  已登录 UI 的渲染。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (260 tests，新增 16 项)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.31.apk（1270601 字节）
+version                                  1.9.31 / versionCode 62
+dex / 签名清单 sha256-0                   8774d05f057bd02d55df27c87bb0b0c5b394ae76a658df8acf70dee80426f7f9
+APK SHA-256                              10096355318A9E29C48FE39BCF454A6701BB7DA3490A00088BE5DD38841D2117
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime 未变
+```

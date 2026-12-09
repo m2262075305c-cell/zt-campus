@@ -91,6 +91,7 @@ public final class CampusServicesActivity extends Activity {
                     feature.title + " " + feature.summary + " 教务"));
         }
         services.add(new Service("生活服务", "热水", "余额查询、设备绑定与开关热水", "水", "hotwater", "热水 趣智 余额 设备"));
+        services.add(new Service("生活服务", "电费", "查看宿舍电费余额与充值记录", "电", "electric", "电费 电表 余额 充值 宿舍"));
         services.add(new Service("生活服务", "班级通讯录", "本班同学名单与联系方式", "讯", "contacts", "通讯录 班级 同学 电话"));
         services.add(new Service("生活服务", "任课教师", "本学期任课教师与联系方式", "师", "teachers", "教师 老师 电话"));
         services.add(new Service("账号与数据", "统一身份认证登录教务", "登录后同步真实课表、成绩与考试", "登", "cas", "登录 教务 认证 同步"));
@@ -185,6 +186,8 @@ public final class CampusServicesActivity extends Activity {
             startActivity(new Intent(this, HotWaterActivity.class));
         } else if ("yuketang".equals(action)) {
             startActivity(new Intent(this, YuketangActivity.class));
+        } else if ("electric".equals(action)) {
+            startActivity(new Intent(this, ElectricActivity.class));
         } else if ("contacts".equals(action)) {
             startActivity(new Intent(this, ContactsActivity.class));
         } else if ("teachers".equals(action)) {
