@@ -447,13 +447,16 @@ public final class YuketangActivity extends Activity {
 
         // 加载二维码图片（微信 showqrcode 直链）
         worker.execute(() -> {
-            Bitmap bitmap = downloadBitmap(ticket.ticket);
+            Bitmap bitmap = downloadBitmapRetry(ticket.ticket, 3);
             ui.post(() -> {
                 if (bitmap != null) {
                     image.setImageBitmap(bitmap);
                     placeholder.setVisibility(View.GONE);
                 } else {
-                    placeholder.setText("二维码图片加载失败\n可在微信里打开短链");
+                    // 下载失败时给出可操作的兜底：短链能用微信直接打开，
+                    // 或者复制票据到剪贴板。不是死路，不阻断流程。
+                    placeholder.setText("二维码图片暂时取不到\n可点下方「在微信打开」扫码");
+                    showFallbackActions(box, ticket);
                 }
             });
         });
@@ -494,13 +497,32 @@ public final class YuketangActivity extends Activity {
     }
 
     /**
-     * 下载二维码图片。
+     * 下载二维码图片，带重试。
      *
-     * <p>注意：微信 {@code showqrcode} 直链不带 Cookie 也能取，不能把雨课堂 cookie 发过去
-     * （跨域泄露登录态）。
+     * <p><b>为什么要重试</b>：{@code mp.weixin.qq.com} 在部分网络环境（模拟器、某些
+     * 校园网出口）会出现 TLS 握手被中断的间歇性失败，实测同一 URL 连续请求
+     * 3 次里会有 1~2 次成功。单次失败就判定「加载失败」太武断。
+     *
+     * <p>重试之间短暂退避，避免连续冲撞同一个出口。
      */
-    private Bitmap downloadBitmap(String url) {
+    private Bitmap downloadBitmapRetry(String url, int attempts) {
         if (url == null || url.isEmpty()) return null;
+        for (int i = 0; i < attempts; i++) {
+            Bitmap bitmap = downloadBitmapOnce(url);
+            if (bitmap != null) return bitmap;
+            if (i + 1 < attempts) {
+                try {
+                    Thread.sleep(600L * (i + 1));
+                } catch (InterruptedException exc) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Bitmap downloadBitmapOnce(String url) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
@@ -514,6 +536,39 @@ public final class YuketangActivity extends Activity {
             return null;
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * 图片下载失败时的兜底操作。
+     *
+     * <p>不给「失败」了事——二维码的 {@code qrcode} 短链可以直接在微信里打开完成扫码，
+     * 这是一条真正可用的替代路径。
+     */
+    private void showFallbackActions(LinearLayout box, QrTicket ticket) {
+        TextView open = Ui.outlineButton(this, "在微信打开扫码");
+        open.setContentDescription("用微信打开二维码短链完成扫码登录");
+        open.setOnClickListener(v -> openInWechat(ticket));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 10);
+        box.addView(open, lp);
+    }
+
+    /** 用微信打开二维码短链。失败则退回通用浏览器。 */
+    private void openInWechat(QrTicket ticket) {
+        String link = ticket.qrcode != null && !ticket.qrcode.isEmpty()
+                ? ticket.qrcode : ticket.ticket;
+        if (link == null || link.isEmpty()) {
+            setStatus("没有可用的二维码链接");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (Exception exc) {
+            setStatus("无法打开链接：" + exc.getClass().getSimpleName());
         }
     }
 

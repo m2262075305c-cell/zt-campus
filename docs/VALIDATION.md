@@ -4336,3 +4336,79 @@ APK SHA-256                              10096355318A9E29C48FE39BCF454A6701BB7DA
 apksigner                                Verifies，v2=true / v3=true
 MuMu 覆盖安装                            成功，firstInstallTime 未变
 ```
+
+
+## 1.9.32 模拟器实测与二维码下载重试（2026-12-09）
+
+本轮在 MuMu 上对 1.9.31 做了完整测试，并修复了测试中暴露的一个问题。
+
+### 测试结果（1.9.31）
+
+功能项：
+- 首页、课表、考试、成绩、我的 —— 五个 Tab 全部可切换，无崩溃。
+- 雨课堂页 —— 正常进入，未登录态渲染正确。
+- 电费页 —— 服务列表 18 项含「电费」，进入 `ElectricActivity` 正常。
+- 粘贴凭证弹窗 —— 打开、输入、保存均正常，保存后切到已授权态。
+- **102 处理在真机验证生效**：输入假 token 后查询余额，页面显示
+  「登录凭证异常」并自动退回授权页，本地 token 被清除，无残留。
+
+无 `FATAL EXCEPTION`，`logcat -b crash` 为空。
+
+### 测试中发现并修复的问题
+
+**二维码图片在模拟器上下载失败**，而 1.9.28 那一轮是成功的。
+
+排查过程：
+1. 写 JVM 探针复现完整链路 —— 主机上 WS 拿到票据、下载到 37943 字节
+   JPEG、文件头 `FF D8` 正确，协议层没问题。
+2. 在模拟器内用 curl 请求同一 URL —— `http=000`（连接失败）。
+3. `curl -v` 看到 `BoringSSL SSL_connect: SSL_ERROR_SYSCALL`，
+   即 TLS 握手被中断。
+4. 重复测试 3 次：1 次失败、2 次成功；`weixin.qq.com` 同样不稳定。
+   而 `changjiang.yuketang.cn`、`am.ztu.edu.cn` 一直正常。
+
+结论：`mp.weixin.qq.com` 在该网络出口存在**间歇性 TLS 握手失败**，
+不是 App 代码问题，但单次失败就判定「加载失败」太武断。
+
+修复：
+- `downloadBitmap` 改为 `downloadBitmapRetry`，最多 3 次，间隔 600/1200ms 退避。
+- 下载彻底失败时提供「在微信打开扫码」兜底按钮，用 `qrcode` 短链跳转，
+  这是一条真正可用的替代路径，不是死路。
+
+**修复后实测**：二维码 ImageView 按 720×720 渲染，占位文本隐藏，
+兜底按钮未出现 —— 说明重试后成功拿到图片。
+
+### 电费模块验证边界
+
+已确认可用：
+- 接口地址与前缀（`/main`）正确，能收到结构化 JSON 响应
+- 鉴权头格式正确（不带 Bearer）
+- 102/103 两种凭证错误都能识别并引导重新授权
+- 未授权态与已授权态的 UI 切换
+
+仍未验证：
+- **没有真实钉钉 token，余额数字从未真实显示过**。
+  `user-room-electric-terminal-search` 的成功返回结构与
+  `getUserElectricRechargeData` 的字段，都是从站点 JS 反推的，
+  未经真实响应确认。
+- 自动签到服务、签到链路仍未在真课堂验证（无真实账号）。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (260 tests)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.32.apk（1270970 字节）
+version                                  1.9.32 / versionCode 63
+dex / 签名清单 sha256-0                   e72445171270218a8104806a1bf367865f1bac0d655c5265f872b2bee2ed0f6d
+APK SHA-256                              AFE9BE30C434271D6DB29230C3486606FB85FA8F7190014E7F13121E01DCBB09
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49 未变
+```
+
+### 环境备注
+
+模拟器出口 IP 为 `130.210.27.215`。该出口对 `mp.weixin.qq.com`
+存在间歇性 TLS 中断，排查时需注意区分「环境问题」与「代码问题」——
+本次是通过「同一 URL 在主机能下、模拟器不能下」以及
+「多次请求结果不一致」两条证据判定的。
