@@ -168,6 +168,12 @@ public final class YuketangCheckinService extends Service {
                 lastStatus = "已签到：" + lesson.displayName();
                 // 签到成功单独弹一条，让用户明确知道发生了什么
                 notifySignSuccess(lesson);
+            } else if (result.needsDynamicQr) {
+                // 50070：教师开了动态二维码签到，后台无法代替扫码。
+                // 不当作失败计数——重试再多次也签不上，必须用户手动扫一次。
+                handled++;
+                lastStatus = "需要扫码签到：" + lesson.displayName();
+                notifyNeedManualScan(lesson);
             } else {
                 store.recordFailure(lesson.lessonId);
                 lastStatus = "签到失败：" + lesson.displayName() + "（" + result.message + "）";
@@ -234,6 +240,26 @@ public final class YuketangCheckinService extends Service {
 
     /** 签到成功时单独弹一条高优先级通知，用户可以明确看到是哪节课。 */
     private void notifySignSuccess(YklLesson lesson) {
+        notifyResult("已签到 · " + lesson.displayName(),
+                lesson.classroomName.isEmpty() ? "自动签到成功" : lesson.classroomName,
+                StableId.of("ykt_sign_" + lesson.lessonId));
+    }
+
+    /**
+     * 需要用户手动扫码时的通知。
+     *
+     * <p>这一条不能用「失败」的口径：教师开启动态二维码后，后台无论重试多少次都签不上，
+     * 只有用户拿手机扫一次教师端的码才行。所以文案要明确说「需要你扫码」，
+     * 而不是「签到失败」——后者会让人以为网络问题。
+     */
+    private void notifyNeedManualScan(YklLesson lesson) {
+        notifyResult("需要扫码签到 · " + lesson.displayName(),
+                "该课堂已开启动态二维码签到，请打开晴院通扫码",
+                StableId.of("ykt_scan_" + lesson.lessonId));
+    }
+
+    /** 发一条普通结果通知。 */
+    private void notifyResult(String title, String text, int notificationId) {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -252,15 +278,21 @@ public final class YuketangCheckinService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, channelId)
                 : new Notification.Builder(this);
+
+        Intent open = new Intent(this, cn.ztu.campus.ui.YuketangActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openIntent = PendingIntent.getActivity(this, notificationId,
+                open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
         Notification notification = builder
                 .setSmallIcon(R.drawable.ic_hotwater_bell)
-                .setContentTitle("已签到 · " + lesson.displayName())
-                .setContentText(lesson.classroomName.isEmpty()
-                        ? "自动签到成功" : lesson.classroomName)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(openIntent)
                 .setAutoCancel(true)
                 .setPriority(Notification.PRIORITY_DEFAULT)
                 .build();
-        manager.notify(StableId.of("ykt_sign_" + lesson.lessonId), notification);
+        manager.notify(notificationId, notification);
     }
 
     private void stopForegroundCompat() {

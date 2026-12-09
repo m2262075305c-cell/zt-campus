@@ -114,6 +114,13 @@ public final class SecureStrings {
             "dRszBH8DQEdHQ1dEZAcYUhMXTggDFho=", // 66 /api/v3/user/basic-info
             "dQogQicQETdeX1VfJQ==", // 67 /pc/web_login
             "dQxxQjEFGkdFVVAZPhYcUxMaBQ4=", // 68 /v2/api/web/userinfo
+            // ===== 雨课堂动态码签到 / 位置签到 / 重答 =====
+            "dRszBH8DQEdTQEIZOAYYTw==", // 69 /api/v3/app/scan
+            "dRszBH8DQEdeVUFFJAtWTRUXAhUEHxteORImDjscHUdXXFtRIgcQTRMAGg==", // 70 /api/v3/lesson/location-checkin/eligibility
+            "dRszBH8DQEdeVUFFJAtWTRUXAhUEHxteORImDjscHUdBRVBbIhE=", // 71 /api/v3/lesson/location-checkin/submit
+            "dRszBH8DQEdRXFNFOBcWThdbDA9AHBAAKRUt", // 72 /api/v3/classroom/on-lesson
+            "dRszBH8DQEdeVUFFJAtWUQgbAQ0IHVoBPw4xFA==", // 73 /api/v3/lesson/problem/retry
+            "Mg8iAzcdFkZLRVlTPwQXRlQXDQ==", // 74 huanghe.yuketang.cn
     };
 
     /**

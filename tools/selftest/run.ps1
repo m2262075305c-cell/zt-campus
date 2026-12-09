@@ -49,7 +49,9 @@ $sources = @(
     (Join-Path $src "..\yuketang\YuketangProtocol.java"),
     (Join-Path $src "..\yuketang\YklLesson.java"),
     (Join-Path $src "..\yuketang\YuketangCheckinPolicy.java"),
+    (Join-Path $src "..\yuketang\YuketangQrRoute.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangCheckinPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangQrRouteTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\ModelsTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\CourseConflictTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\IcsFolderTest.java"),
@@ -80,5 +82,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest cn.ztu.campus.data.YuketangQrRouteTest
 exit $LASTEXITCODE

@@ -33,11 +33,22 @@ public final class YuketangCheckinPolicy {
         /** 课堂已结束/无效，不签 */
         IGNORE,
         /** 签过了但失败次数已达上限，放弃这一节 */
-        GAVE_UP
+        GAVE_UP,
+        /**
+         * 需要用户手动扫动态二维码。
+         *
+         * <p>教师开启「动态二维码签到」后，普通签到会返回 50070。这种情况
+         * <b>不是失败</b>：重试一百次也签不上，只能让用户扫一次教师端的码。
+         * 所以既不计失败次数，也不自动重试，只提示。
+         */
+        NEED_MANUAL_SCAN
     }
 
     private YuketangCheckinPolicy() {
     }
+
+    /** 已记录「需要手动扫码」的 lessonId，避免每次都弹通知打扰用户。 */
+    public static final String KEY_NEED_SCAN_PREFIX = "ykt_need_scan_";
 
     /**
      * 判定是否该对这节课发起签到。
@@ -57,6 +68,16 @@ public final class YuketangCheckinPolicy {
         int failures = lookup(failedKeys, failedCounts, key);
         if (maxFailures > 0 && failures >= maxFailures) return Outcome.GAVE_UP;
         return Outcome.SHOULD_SIGN;
+    }
+
+    /**
+     * 服务端返回 50070 之后，是否还值得继续尝试自动签到。
+     *
+     * <p>答案是「不值得」：动态二维码每次由教师端生成，后台拿不到，重试只会
+     * 白白增加请求。所以一旦确认需要扫码，这一节课就交给用户手动处理。
+     */
+    public static Outcome afterDynamicQrRequired() {
+        return Outcome.NEED_MANUAL_SCAN;
     }
 
     private static int lookup(List<String> keys, int[] counts, String key) {

@@ -53,4 +53,35 @@ public final class YuketangProtocol {
      */
     public static final int CODE_UNAUTHENTICATED = 50000;
     public static final int CODE_OK = 0;
+
+    /**
+     * 该课堂已开启动态二维码签到，必须先扫码才能进班。
+     *
+     * <p>{@code checkin} 返回这个码时，说明服务端拒绝直接签到——必须把教师端二维码
+     * 里的 URL 提交给 {@code /api/v3/app/scan} 换取 lessonId 后才能签到。
+     * 这与「普通签到」是两条不同路径，不能混用。
+     */
+    public static final int CODE_NEED_DYNAMIC_QR = 50070;
+
+    /** 动态二维码已过期（默认 5 分钟），需要请教师刷新。 */
+    public static final int CODE_QR_EXPIRED = 51203;
+
+    /**
+     * 位置签到的 source 值。与普通签到的 21 不同，位置签到用 27。
+     */
+    public static final int SOURCE_LOCATION = 27;
+
+    /** 将服务端返回的 code 翻译成可读文案。空串表示无需特别提示。 */
+    public static String codeHint(int code) {
+        switch (code) {
+            case CODE_NEED_DYNAMIC_QR:
+                return "该课堂已开启动态二维码签到，需要先扫码";
+            case CODE_QR_EXPIRED:
+                return "动态二维码已过期，请教师刷新后重扫";
+            case CODE_UNAUTHENTICATED:
+                return "登录已失效，请重新扫码登录";
+            default:
+                return "";
+        }
+    }
 }

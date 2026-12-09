@@ -84,6 +84,52 @@ POST /pc/web_login  {"UserID":..,"Auth":..}  → Set-Cookie
 - `data.identityId` → WebSocket hello 的 `userid`
 - 响应头 `Set-Auth` → 后续接口的 `Authorization: Bearer ...`（每次响应都可能刷新）
 
+### 动态二维码签到（1.9.30 补充）
+
+**注意**：这里有一条容易搞错的岔路。雨课堂有两套签到，靠 `checkin` 的返回码区分：
+
+| 场景 | checkin 返回 | 做法 |
+| --- | --- | --- |
+| 普通签到 | `code=0` | 直接拿到 `lessonToken`，结束 |
+| 教师开了动态二维码 | **`50070`** | 必须扫教师端二维码 |
+| 动态码已过期 | **`51203`** | 请教师刷新 |
+
+收到 `50070` 时，**不是**去解码二维码图片，而是把二维码里的 URL 原样提交：
+
+```
+扫教师端二维码 → 得到 URL
+POST /api/v3/app/scan  {"url": "https://{tenant}/api/v3/lesson/check-in/dynamic-qr-code?..."}
+  → {"code":0,"data":{"value":"<lessonId>"}}
+→ 再用这个 lessonId 走普通 checkin({"source":21,"lessonId":x})
+```
+
+两个要点：
+
+1. URL 的 query 里有签名参数，**不能改写、不能 URL 解码**，原样提交。
+2. 只放行同时含 `/api/v3/lesson/check-in/dynamic-qr-code` 与 `.yuketang.cn` 的 URL，
+   别把无关站点交给学校服务器（见 `YuketangQrRoute`）。
+
+后台自动签到遇到 `50070` 时不做重试——重试再多次也签不上，改为发通知让用户手动扫一次。
+
+### 位置签到（1.9.30 补充）
+
+与普通签到是不同接口，`source` 用 **27** 而不是 21：
+
+```
+GET  /api/v3/lesson/location-checkin/eligibility   （先查是否需要位置签到）
+     → data.needLocationSignIn / data.session{centerLat,centerLng,radiusM,...}
+POST /api/v3/lesson/location-checkin/submit
+     {"lat":"..","lng":"..","lessonId":"..","source":27,"address":".."}
+```
+
+### 重答（1.9.30 补充）
+
+已提交过的题要改答案，走另一个接口，载荷包一层：
+
+```
+POST /api/v3/lesson/problem/retry
+     {"problems":[{"problemId":..,"dt":..,"problemType":..,"retry_times":null,"result":..}]}
+```
 ### 课堂 WebSocket
 
 ```

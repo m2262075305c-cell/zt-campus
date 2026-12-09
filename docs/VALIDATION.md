@@ -4137,3 +4137,95 @@ APK SHA-256                              924C3B38542D302387EB300E1C9475D47F67DC0
 apksigner                                Verifies，v2=true / v3=true，1 个签名者
 MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
 ```
+
+
+## 1.9.30 动态二维码签到（纠正 1.9.29 的错误结论）（2026-12-09）
+
+### 先纠正上一版的错误
+
+1.9.29 的 `docs/YUKETANG.md` 里写过「签到请求体不含二维码内容，所以不需要扫动态码」。
+**这个结论是错的**，本轮已改。
+
+参考 `AneryCoft/course_helper`（GPL v3）的 `lib/api/course.dart` 与
+`lib/pages/presentation/presentation.dart` 后确认：雨课堂有两套签到路径，
+靠 `checkin` 的返回码区分。
+
+| 场景 | checkin 返回 | 正确做法 |
+| --- | --- | --- |
+| 普通签到 | `code=0` | 直接拿到 lessonToken，结束 |
+| **教师开了动态二维码签到** | **`code=50070`** | 必须扫教师端二维码，拿 URL 换 lessonId |
+| 动态码已过期 | `code=51203` | 请教师刷新二维码 |
+
+所以 1.9.29 的自动签到在「教师开了动态码」的课堂上会一直失败——虽然它不会误报成功，
+但签不上。本轮补上了这条路径。
+
+### 动态码签到的真实流程
+
+```text
+扫教师端二维码
+  → 得到 URL：https://{tenant}/api/v3/lesson/check-in/dynamic-qr-code?...
+  → POST /api/v3/app/scan  {"url": "<完整 URL>"}
+  → 返回 {"code":0,"data":{"value":"<lessonId>"}}
+  → 用这个 lessonId 走普通 checkin({"source":21,"lessonId":x})
+```
+
+关键点：**不是解码二维码图片**，而是把二维码里的 URL 原样提交给 `app/scan`。
+URL 里的 query 含签名参数，不能改写、不能 URL 解码。
+
+### 新增内容
+
+- `YuketangQrRoute`：二维码 URL 分类（动态码 / 静态码 / 无关），纯逻辑可单测。
+  只放行同时含 `/api/v3/lesson/check-in/dynamic-qr-code` 与 `.yuketang.cn` 的 URL，
+  避免把无关站点交给学校服务器。
+- `YuketangSession.scanQrCode()` / `checkinByQrCode()`：扫码换 lessonId，再签到。
+- `YuketangSession.submitLocationCheckin()` / `locationEligibility()`：位置签到
+  （`/api/v3/lesson/location-checkin/*`，`source=27` 而非 21）。
+- `YuketangSession.retryProblem()`：重答接口 `/api/v3/lesson/problem/retry`，
+  载荷包 `{"problems":[...]}`。
+- `answerProblem()` 增加 `problemDt` 参数：用题目发布时刻而非提交时刻更接近真实作答。
+- `YuketangActivity`：新增「扫码签到（动态二维码）」按钮，复用既有 `ScanActivity`。
+- `YuketangCheckinService`：后台遇到 50070 改为发「需要扫码签到」通知，
+  **不计失败次数**——重试再多次也签不上，必须用户手动扫一次。
+
+### 新增 SecureStrings
+
+索引 69~74：`/api/v3/app/scan`、location-checkin 两条、`on-lesson`、`problem/retry`、
+`huanghe.yuketang.cn`。已用 JVM 逐个解码校验，全部正确。
+
+### 许可证与来源
+
+本轮参考 `AneryCoft/course_helper` 1.2.6（GPL v3）。按其 `AGENTS.md` 要求，
+已在动手前向用户输出该项目的 AI 使用限制警告并取得确认；用户明确选择接受 GPL v3。
+
+**只移植雨课堂部分**（`lib/api/course.dart`、`lib/pages/presentation/`、
+`lib/models/presentation.dart`），完全剔除学习通（超星）代码——该项目的
+`lib/api/sign_in.dart` 与 `lib/pages/actives/sign_in/` 全是
+`mobilelearn.chaoxing.com` 的超星协议，与本项目无关，未参考。
+
+实现方式是读懂协议后用 Java 重写，未复制 Dart 源码。
+
+### 真机（MuMu）实测
+
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
+- 雨课堂页渲染正常，无 `FATAL EXCEPTION`。
+- SecureStrings 索引 59~74 全部解码正确（JVM 逐个打印核对）。
+
+### 未验证（本轮仍无真实账号）
+
+- **未用真实账号跑过 50070 分支**：无法确认服务端确实返回该码、也无法确认扫码后能签上。
+  这条链路完全按参考项目实现，未经真机真课堂验证。
+- 位置签到未验证（需要真实定位与教师开启位置签到）。
+- 重答接口未验证。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (244 tests，新增 14 项)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.30.apk（1265122 字节）
+version                                  1.9.30 / versionCode 61
+dex / 签名清单 sha256-0                   3b20e8d040346ce38ab4a8f0e00cbb2d26e3492e73436deca6f1ee5b45c20d8a
+APK SHA-256                              0F0EBC7576FAB722ECD8DC17968261575FCAD40EC3228885536FBA3CDDF6AFD2
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime 未变
+```

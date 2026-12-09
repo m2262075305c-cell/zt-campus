@@ -31,6 +31,7 @@ import cn.ztu.campus.yuketang.YklLesson;
 import cn.ztu.campus.yuketang.YuketangCheckinService;
 import cn.ztu.campus.yuketang.YuketangCheckinStore;
 import cn.ztu.campus.yuketang.YuketangProtocol;
+import cn.ztu.campus.yuketang.YuketangQrRoute;
 import cn.ztu.campus.yuketang.YuketangSession;
 
 /**
@@ -60,6 +61,7 @@ public final class YuketangActivity extends Activity {
     private LessonSocket socket;
 
     private static final int REQUEST_NOTIFICATIONS = 2102;
+    private static final int REQUEST_SCAN_QR = 2103;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -176,9 +178,93 @@ public final class YuketangActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         buttonLp.topMargin = Ui.dp(this, 12);
         actions.addView(refresh, buttonLp);
+
+        // 动态二维码签到：教师开了动态码时，普通签到会返回 50070，必须走扫码
+        TextView scanSign = Ui.outlineButton(this, "扫码签到（动态二维码）");
+        scanSign.setContentDescription("扫描教师端动态二维码完成签到");
+        scanSign.setOnClickListener(v -> startQrScanCheckin());
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scanLp.topMargin = Ui.dp(this, 8);
+        actions.addView(scanSign, scanLp);
+
+        actions.addView(Ui.caption(this,
+                "部分课堂开启动态二维码签到，普通签到会被拒绝（50070）。"
+                        + "此时用这个按钮扫描教师端的二维码。二维码 5 分钟过期。"));
         content.addView(actions, cardParams());
 
         loadLessons();
+    }
+
+    // ==================================================================
+    // 动态二维码签到
+    // ==================================================================
+
+    private void startQrScanCheckin() {
+        Intent intent = new Intent(this, ScanActivity.class);
+        try {
+            startActivityForResult(intent, REQUEST_SCAN_QR);
+        } catch (Exception exc) {
+            setStatus("无法启动扫码：" + exc.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SCAN_QR) return;
+        if (resultCode != RESULT_OK || data == null) {
+            setStatus("已取消扫码");
+            return;
+        }
+        String scanned = data.getStringExtra(ScanActivity.EXTRA_SN_CODE);
+        if (scanned == null || scanned.trim().isEmpty()) {
+            setStatus("未读取到二维码内容");
+            return;
+        }
+        submitScannedQr(scanned);
+    }
+
+    /**
+     * 提交扫描结果。
+     *
+     * <p>先用 {@link YuketangQrRoute#classify} 本地判定，避免把无关 URL 发给学校服务器；
+     * 判为动态码才走 {@code /api/v3/app/scan}。
+     */
+    private void submitScannedQr(String scanned) {
+        YuketangQrRoute.Kind kind = YuketangQrRoute.classify(scanned);
+        if (kind == YuketangQrRoute.Kind.STATIC_QR) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("这是静态码")
+                    .setMessage("雨课堂静态码不需要扫描，从课堂列表直接进入即可完成签到。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        if (kind != YuketangQrRoute.Kind.DYNAMIC_QR) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("不是雨课堂动态码")
+                    .setMessage("扫到的内容不是雨课堂动态签到二维码，未提交。\n\n"
+                            + "请扫描教师端「动态二维码签到」界面上的二维码。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+
+        setStatus("正在提交二维码…");
+        worker.execute(() -> {
+            YuketangSession.CheckinResult result = session.checkinByQrCode(scanned);
+            ui.post(() -> {
+                if (result.ok) {
+                    setStatus("扫码签到成功");
+                    loadLessons();
+                } else if (result.expired) {
+                    setStatus("二维码已过期，请教师刷新后重扫");
+                } else {
+                    setStatus("扫码签到失败：" + result.message);
+                }
+            });
+        });
     }
 
     // ==================================================================

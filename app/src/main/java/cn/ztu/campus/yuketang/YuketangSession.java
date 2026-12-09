@@ -300,10 +300,10 @@ public final class YuketangSession {
                 "https://" + http.domain() + "/lesson/fullscreen/v3/" + lesson.lessonId + "?source=5");
 
         result.status = response.status;
-        String setAuth = firstHeader(response, "Set-Auth");
-        if (setAuth != null && !setAuth.isEmpty()) {
-            lesson.authorization = "Bearer " + setAuth;
-        }
+        _fillAuthFromResponse(response, lesson);
+
+        // 先取业务码：50070 表示需要动态二维码，这不是普通失败，要单独区分
+        result.code = response.json == null ? -1 : response.json.optInt("code", -1);
 
         JSONObject data = response.dataObject();
         if (data != null) {
@@ -311,16 +311,176 @@ public final class YuketangSession {
             lesson.identityId = data.optString("identityId", "");
         }
         result.ok = response.isBusinessOk() && !lesson.lessonToken.isEmpty();
-        result.message = response.message();
-        if (!result.ok && result.message.isEmpty()) {
+        if (result.ok) {
+            result.message = "";
+            return result;
+        }
+
+        result.needsDynamicQr = result.code == YuketangProtocol.CODE_NEED_DYNAMIC_QR;
+        String hint = YuketangProtocol.codeHint(result.code);
+        result.message = !hint.isEmpty() ? hint : response.message();
+        if (result.message.isEmpty()) {
             result.message = response.isUnauthenticated() ? "登录已失效，请重新扫码" : "签到失败";
         }
         return result;
     }
 
+    /** 从响应头捞 Set-Auth 并写到课堂对象上；每次响应都可能刷新。 */
+    private static void _fillAuthFromResponse(YuketangHttp.Response response, YklLesson lesson) {
+        String setAuth = firstHeader(response, "Set-Auth");
+        if (setAuth != null && !setAuth.isEmpty()) {
+            lesson.authorization = "Bearer " + setAuth;
+        }
+    }
+
+    /**
+     * 提交扫描到的动态二维码。
+     *
+     * <p>这是动态码签到的<b>第一步</b>：把教师端二维码里的 URL 交给
+     * {@code /api/v3/app/scan}，服务端返回 {@code data.value} 才是真正的 lessonId。
+     * 拿到之后再走 {@link #checkin} 完成签到。
+     *
+     * <p>只接受 {@link YuketangQrRoute#isScannable} 认可的 URL——不把任意链接
+     * 交给学校服务器。
+     *
+     * @return 成功时 {@code lessonId} 有值
+     */
+    public ScanResult scanQrCode(String scannedUrl) {
+        ScanResult result = new ScanResult();
+        String url = YuketangQrRoute.normalize(scannedUrl);
+
+        if (url.isEmpty()) {
+            result.message = "二维码内容为空";
+            return result;
+        }
+        YuketangQrRoute.Kind kind = YuketangQrRoute.classify(url);
+        if (kind == YuketangQrRoute.Kind.STATIC_QR) {
+            result.message = "这是雨课堂静态码，从课堂列表直接进入即可，无需扫码";
+            return result;
+        }
+        if (kind != YuketangQrRoute.Kind.DYNAMIC_QR) {
+            result.message = "这不是雨课堂的动态签到码";
+            return result;
+        }
+
+        JSONObject body = new JSONObject();
+        try {
+            body.put("url", url);
+        } catch (Exception exc) {
+            result.message = "构造请求失败";
+            return result;
+        }
+
+        YuketangHttp.Response response = http.post(SecureStrings.s(69), body, null);
+        result.code = response.json == null ? -1 : response.json.optInt("code", -1);
+
+        JSONObject data = response.dataObject();
+        if (response.isBusinessOk() && data != null) {
+            result.lessonId = data.optString("value", "");
+            result.ok = !result.lessonId.isEmpty();
+            if (!result.ok) result.message = "服务端未返回课堂编号";
+            return result;
+        }
+
+        result.expired = result.code == YuketangProtocol.CODE_QR_EXPIRED;
+        String hint = YuketangProtocol.codeHint(result.code);
+        result.message = !hint.isEmpty() ? hint : response.message();
+        if (result.message.isEmpty()) result.message = "扫码签到失败";
+        return result;
+    }
+
+    /**
+     * 从动态二维码一步完成签到：扫码 → 换 lessonId → 签到。
+     *
+     * <p>这是给 UI 用的便捷入口，内部按顺序调 {@link #scanQrCode} 与 {@link #checkin}。
+     */
+    public CheckinResult checkinByQrCode(String scannedUrl) {
+        CheckinResult result = new CheckinResult();
+        ScanResult scan = scanQrCode(scannedUrl);
+        if (!scan.ok) {
+            result.code = scan.code;
+            result.expired = scan.expired;
+            result.message = scan.message;
+            return result;
+        }
+        YklLesson lesson = new YklLesson();
+        try {
+            lesson.lessonId = Long.parseLong(scan.lessonId.trim());
+        } catch (Exception exc) {
+            result.message = "课堂编号格式异常：" + scan.lessonId;
+            return result;
+        }
+        return checkin(lesson, YuketangProtocol.SOURCE_QRCODE);
+    }
+
+    /**
+     * 位置签到。
+     *
+     * <p>与普通签到是不同接口：{@code /api/v3/lesson/location-checkin/submit}，
+     * {@code source} 用 27 而不是 21，且需要 Bearer token。
+     *
+     * <p>先调 {@link #locationEligibility()} 确认这个课堂是否要求位置签到、
+     * 以及签到中心点与半径。
+     */
+    public CheckinResult submitLocationCheckin(String lessonId, double latitude, double longitude,
+                                               String address, String authorization) {
+        CheckinResult result = new CheckinResult();
+        JSONObject body = new JSONObject();
+        try {
+            body.put("lat", String.valueOf(latitude));
+            body.put("lng", String.valueOf(longitude));
+            body.put("lessonId", lessonId);
+            body.put("source", YuketangProtocol.SOURCE_LOCATION);
+            body.put("address", address == null ? "" : address);
+        } catch (Exception exc) {
+            result.message = "构造请求失败";
+            return result;
+        }
+
+        YuketangHttp.Response response = http.post(SecureStrings.s(71), body, authorization);
+        result.status = response.status;
+        result.code = response.json == null ? -1 : response.json.optInt("code", -1);
+        result.ok = response.isBusinessOk();
+        if (!result.ok) {
+            String hint = YuketangProtocol.codeHint(result.code);
+            result.message = !hint.isEmpty() ? hint : response.message();
+            if (result.message.isEmpty()) result.message = "位置签到失败";
+        }
+        return result;
+    }
+
+    /**
+     * 查询当前位置签到的资格与要求。
+     *
+     * <p>返回 {@code needLocationSignIn=true} 时，{@code data.session} 里含中心点坐标、
+     * 半径、迟到判定时间等。{@code needLocationSignIn=false} 且 {@code signed=true}
+     * 表示已经签过了。
+     *
+     * @return data 对象；失败返回 null
+     */
+    public JSONObject locationEligibility(String authorization) {
+        YuketangHttp.Response response = http.get(SecureStrings.s(70), authorization);
+        return response.dataObject();
+    }
+
+    /** 扫码结果。 */
+    public static final class ScanResult {
+        public boolean ok;
+        public boolean expired;
+        public int code = -1;
+        public String lessonId = "";
+        public String message = "";
+    }
+
     /** 签到结果。 */
     public static final class CheckinResult {
         public boolean ok;
+        /** 服务端业务码；-1 表示未拿到或网络失败。 */
+        public int code = -1;
+        /** 需要先扫动态二维码（code=50070）。 */
+        public boolean needsDynamicQr;
+        /** 动态二维码已过期（code=51203）。 */
+        public boolean expired;
         public int status;
         public String message = "";
     }
@@ -368,13 +528,18 @@ public final class YuketangSession {
      *
      * <p>载荷要点：{@code dt} 是毫秒时间戳且要减一个随机偏移（防同秒重复提交被判重）；
      * 主观题的 {@code result} 是对象而不是数组。
+     *
+     * @param problemDt 题目发布时刻；传 &lt;=0 表示用当前时间。
+     *                  用发布时间而不是提交时间更接近真实作答——参考实现的
+     *                  timeline 事件里带 {@code dt}，答题时透传这个值。
      */
     public boolean answerProblem(long lessonId, YklProblem problem, List<String> keys,
-                                 String subjective, String authorization) {
+                                 String subjective, String authorization, long problemDt) {
         if (problem == null) return false;
         JSONObject body = new JSONObject();
         try {
-            body.put("dt", System.currentTimeMillis() - (long) (Math.random() * 1000));
+            long base = problemDt > 0 ? problemDt : System.currentTimeMillis();
+            body.put("dt", base - (long) (Math.random() * 1000));
             body.put("problemId", problem.problemId);
             body.put("problemType", problem.problemType);
             if (problem.problemType == YuketangProtocol.TYPE_SUBJECTIVE) {
@@ -386,6 +551,8 @@ public final class YuketangSession {
                 blank.put("thumb", "");
                 pics.put(blank);
                 content.put("pics", pics);
+                // 参考实现带 videos 空数组，部分题型校验需要
+                content.put("videos", new JSONArray());
                 body.put("result", content);
             } else {
                 JSONArray array = new JSONArray();
@@ -400,6 +567,58 @@ public final class YuketangSession {
         YuketangHttp.Response response = http.post(SecureStrings.s(65), body, authorization);
         String msg = response.message();
         return "OK".equalsIgnoreCase(msg) || response.isBusinessOk();
+    }
+
+    /** 兼容旧调用：不指定题目发布时间。 */
+    public boolean answerProblem(long lessonId, YklProblem problem, List<String> keys,
+                                 String subjective, String authorization) {
+        return answerProblem(lessonId, problem, keys, subjective, authorization, 0L);
+    }
+
+    /**
+     * 重答已提交过的题目。
+     *
+     * <p>与首次提交是不同接口：{@code /api/v3/lesson/problem/retry}，
+     * 载荷包一层 {@code {"problems":[{...}]}} 且带 {@code retry_times}。
+     * 只在首次提交失败或想改答案时用。
+     */
+    public boolean retryProblem(YklProblem problem, List<String> keys, String subjective,
+                                String authorization, long problemDt) {
+        if (problem == null) return false;
+        try {
+            JSONObject item = new JSONObject();
+            long base = problemDt > 0 ? problemDt : System.currentTimeMillis();
+            item.put("dt", base - (long) (Math.random() * 1000));
+            item.put("problemId", problem.problemId);
+            item.put("problemType", problem.problemType);
+            item.put("retry_times", JSONObject.NULL);
+            if (problem.problemType == YuketangProtocol.TYPE_SUBJECTIVE) {
+                JSONObject content = new JSONObject();
+                content.put("content", subjective == null ? "" : subjective);
+                JSONArray pics = new JSONArray();
+                JSONObject blank = new JSONObject();
+                blank.put("pic", "");
+                blank.put("thumb", "");
+                pics.put(blank);
+                content.put("pics", pics);
+                content.put("videos", new JSONArray());
+                item.put("result", content);
+            } else {
+                JSONArray array = new JSONArray();
+                if (keys != null) {
+                    for (String key : keys) array.put(key);
+                }
+                item.put("result", array);
+            }
+            JSONObject body = new JSONObject();
+            body.put("problems", new JSONArray().put(item));
+
+            YuketangHttp.Response response = http.post(SecureStrings.s(73), body, authorization);
+            String msg = response.message();
+            return "OK".equalsIgnoreCase(msg) || response.isBusinessOk();
+        } catch (Exception exc) {
+            return false;
+        }
     }
 
     private static String firstHeader(YuketangHttp.Response response, String name) {
