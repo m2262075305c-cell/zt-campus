@@ -118,56 +118,52 @@ public final class ElectricActivity extends Activity {
         loadRecords();
     }
 
-    /** 未授权：说明 token 从哪来，给粘贴入口。 */
+    /** 未授权：说明凭证从哪来，给粘贴入口。 */
     private void renderNeedAuth() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.bold(this, "需要先授权钉钉", 16, Ui.TEXT));
+
+        // 先给一条立刻可用的路：官方页面本来就会显示余额
+        card.addView(Ui.bold(this, "想立刻知道余额", 16, Ui.TEXT));
         card.addView(Ui.caption(this,
-                "电费接口用钉钉免登身份，只能在钉钉里登录。"
-                        + "官方页面没有开放接口回调，所以需要你手动取一次凭证。"));
-
-        // 分步指引：写清「在哪取、怎么取」，而不是只说「在本地存储里」
-        LinearLayout steps = Ui.linear(this, true);
-        steps.setPadding(0, Ui.dp(this, 10), 0, 0);
-        addStep(steps, 1, "点下方按钮，在钉钉里打开官方电费页并完成登录");
-        addStep(steps, 2, "在钉钉里点右上角「···」→「在浏览器打开」");
-        addStep(steps, 3, "在浏览器地址栏输入下面这行并回车，页面会显示一串字符");
-        card.addView(steps);
-
-        TextView snippet = Ui.text(this,
-                "javascript:alert(localStorage.getItem('token'))", 13, Ui.PRIMARY);
-        snippet.setTextIsSelectable(true);
-        snippet.setBackground(Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 38 : 16), 8));
-        snippet.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        snippet.setContentDescription("长按复制这行脚本");
-        snippet.setOnClickListener(v -> copySnippet(snippet.getText().toString()));
-        LinearLayout.LayoutParams snippetLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        snippetLp.topMargin = Ui.dp(this, 8);
-        card.addView(snippet, snippetLp);
-        card.addView(Ui.caption(this, "点这段脚本可复制。弹出框里的内容就是凭证。"));
-
-        addStepTo(card, 4, "回到昭院通，点「我已有凭证」粘贴");
+                "点下面的按钮，在钉钉里打开官方电费页，页面会直接显示当前余额。"
+                        + "只看不用改任何东西。"));
 
         TextView openDingTalk = Ui.button(this, "用钉钉打开电费页");
         openDingTalk.setOnClickListener(v -> openInDingTalk());
         LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        openLp.topMargin = Ui.dp(this, 14);
+        openLp.topMargin = Ui.dp(this, 12);
         card.addView(openDingTalk, openLp);
+        content.addView(card, cardParams());
+
+        // 再给需要「本页自动查询」的进阶路径，并如实说明难度
+        LinearLayout advanced = Ui.card(this);
+        advanced.addView(Ui.bold(this, "让本页自动查询（需要凭证）", 16, Ui.TEXT));
+        advanced.addView(Ui.caption(this,
+                "电费接口只认钉钉免登身份。凭证存在钉钉自己的网页存储里，"
+                        + "钉钉和外部浏览器的存储互不相通，所以不能靠「在浏览器打开」取到。"
+                        + "要取凭证必须用电脑配合调试。"));
+
+        LinearLayout steps = Ui.linear(this, true);
+        steps.setPadding(0, Ui.dp(this, 10), 0, 0);
+        addStep(steps, 1, "手机连电脑，打开 USB 调试");
+        addStep(steps, 2, "电脑 Chrome 访问 chrome://inspect，找到钉钉的 WebView");
+        addStep(steps, 3, "在控制台执行 localStorage.getItem('token')，复制结果");
+        addStep(steps, 4, "回到本页粘贴");
+        advanced.addView(steps);
+
+        advanced.addView(Ui.caption(this,
+                "凭证等同登录态，有效期约数小时。请不要发给他人，"
+                        + "本机用 Keystore 加密保存。"));
 
         TextView paste = Ui.outlineButton(this, "我已有凭证，粘贴使用");
-        paste.setContentDescription("粘贴从官方页面取得的凭证");
+        paste.setContentDescription("粘贴从钉钉调试控制台取得的凭证");
         paste.setOnClickListener(v -> showTokenDialog());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 8);
-        card.addView(paste, lp);
-
-        card.addView(Ui.caption(this,
-                "凭证等同登录态，有效期约数小时。请不要发给他人，"
-                        + "本机用 Keystore 加密保存。"));
-        content.addView(card, cardParams());
+        lp.topMargin = Ui.dp(this, 10);
+        advanced.addView(paste, lp);
+        content.addView(advanced, cardParams());
     }
 
     /** 分步指引的一行。 */
@@ -187,26 +183,6 @@ public final class ElectricActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowLp.topMargin = Ui.dp(this, 8);
         parent.addView(row, rowLp);
-    }
-
-    /** 在卡片末尾追加一步（脚本块之后）。 */
-    private void addStepTo(LinearLayout card, int index, String text) {
-        LinearLayout holder = Ui.linear(this, true);
-        addStep(holder, index, text);
-        card.addView(holder);
-    }
-
-    private void copySnippet(String text) {
-        try {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("token 脚本", text));
-                setStatus("已复制脚本，粘贴到浏览器地址栏");
-            }
-        } catch (Exception exc) {
-            setStatus("复制失败，请长按手动选择");
-        }
     }
 
     /** 通过钉钉容器打开官方页面，使网页能够使用钉钉免登 JSAPI。 */

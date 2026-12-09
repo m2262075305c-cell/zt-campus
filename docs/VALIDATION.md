@@ -4423,3 +4423,81 @@ APK SHA-256                              EE6C0E0E2D2DCE28069B3647E7BE50DE02A6C75
 apksigner                                Verifies，v2=true / v3=true
 MuMu 覆盖安装                            成功，firstInstallTime 未变
 ```
+
+
+## 1.9.30 修正电费凭证引导（2026-12-10）
+
+**这节是纠错。** 1.9.29 写的取凭证引导有两处硬错误，会让用户白折腾。
+
+### 一、错在哪
+
+#### 错误 1：钉钉与外部浏览器的存储不互通
+
+1.9.29 让用户在钉钉里点「···→在浏览器打开」，再到浏览器执行
+`localStorage.getItem('token')`。
+
+**这拿不到 token。** `localStorage` 按 origin 隔离，但**每个 WebView/浏览器有独立存储目录**：
+钉钉内置 WebView 与 Chrome 是两套 profile，同域名的 localStorage 是两份数据。
+从钉钉跳到浏览器，浏览器里那份是空的。
+
+而且浏览器里也无法重新登录——站点 JS 对 `notInDingTalk` 平台直接返回
+「请使用钉钉打开此应用」。**是个死循环。**
+
+#### 错误 2：移动版 Chrome 地址栏不接受 javascript:
+
+Chrome for Android 出于安全策略会剥离/拒绝地址栏里的 `javascript:` 伪协议。
+即便粘对了也不执行。
+
+我把桌面浏览器的经验直接搬到手机，没验证移动端行为，这是本轮的教训。
+
+### 二、改为两条真实可行的路径
+
+#### 路径 A：直接看（给所有人）
+
+官方页面本来就显示余额，不需要任何凭证。引导改为：
+「点下面的按钮，在钉钉里打开官方电费页，页面会直接显示当前余额」。
+
+这是当下最快拿到真实数字的方式。
+
+#### 路径 B：让本页自动查询（技术用户）
+
+如实说明难点与唯一可靠方法：
+
+1. 手机连电脑，打开 USB 调试
+2. 电脑 Chrome 访问 `chrome://inspect`，找到钉钉的 WebView
+3. 在控制台执行 `localStorage.getItem('token')`
+4. 回到本页粘贴
+
+`chrome://inspect` 能连上钉钉 WebView 是因为它走 Chrome DevTools 协议，
+不受 WebView 存储隔离影响——这是唯一可靠取 token 的路。
+
+### 三、同时删掉一句空承诺
+
+上一版文案里写了「或改用下方的手动记录」，但**手动记录功能并不存在**。
+已删除，不承诺没做的东西。
+
+### 四、真机（MuMu）实测
+
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变
+- 新引导两段式渲染正确：路径 A 在上、路径 B 在下
+- 点「用钉钉打开电费页」时若设备无钉钉，正确回退为「未找到钉钉，
+  已改用浏览器打开官方页面」并打开系统浏览器
+- 无崩溃，`logcat -b crash` 为空
+
+### 五、仍未验证
+
+- 余额数字依然没有真实显示过。路径 A 能让人看到数字，但要落进 App 仍需要凭证。
+- `chrome://inspect` 取 token 的流程未在真实设备上验证（需用户手机配合）。
+
+### 六、构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (260 tests)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.30.apk（1272345 字节）
+version                                  1.9.30 / versionCode 61
+dex / 签名清单 sha256-0                   5c963d37f72f08c386e478bc54ae742ac36b4e8930edfda579e6df353b19c373
+APK SHA-256                              32B8C4CEEBFCB78BA536C296FDE077C35FD701BF8E3077BB9BE77CE421A03BEF
+apksigner                                Verifies，v2=true / v3=true
+MuMu 覆盖安装                            成功，firstInstallTime 未变
+```
