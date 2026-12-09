@@ -232,8 +232,8 @@ MuMu 实测：CAS 页面正常加载（无 ERR_*），状态提示「请输入�
 
 | 现象 | 真因 | 修复 |
 |---|---|---|
-| 
-et::ERR_CLEARTEXT_NOT_PERMITTED，停在 http://jwxt.ztu.edu.cn/sso/lyiotlogin | CAS 的 service 回跳是 **http**，而 
+|
+et::ERR_CLEARTEXT_NOT_PERMITTED，停在 http://jwxt.ztu.edu.cn/sso/lyiotlogin | CAS 的 service 回跳是 **http**，而
 etwork_security_config 只放行了 mobile.ztu.edu.cn 的明文 | 放行 ztu.edu.cn（含子域）明文，注释写明这只是校内现状 |
 | 打开后落到「教学管理信息服务平台」登录页，看不到统一身份认证表单 | WebView CookieManager 里残留旧的 CAS 会话，CAS 直接跳服务 | 进入页面前 emoveAllCookies + lush |
 
@@ -4008,3 +4008,63 @@ Release 页面                             MainActivity 与 LoginActivity 均正
 
 发布脚本首轮等待超时后，保留其已生成并签名的清单，从二次打包继续；直接调用 Gradle 时补齐脚本原有的
 `TEMP/TMP=D:\ztc\.tmp`。最终包重新完成 dex/清单一致性及 APK 签名复核，未使用未签名或清单不完整的中间包。
+
+## 1.9.28 接入雨课堂（2026-12-09）
+
+新增雨课堂模块 `cn.ztu.campus.yuketang` 与 `YuketangActivity`，入口在首页常用服务第二排与「全部服务 › 学习」。
+协议、依据与设计取舍见 `docs/YUKETANG.md`。
+
+### 接入依据（实测，非推断）
+
+- 学校用的是**长江雨课堂分中心**，依据两处官方文件：
+  [单一来源采购公示](https://www.ztu.edu.cn/info/1042/14611.htm)写明「仅北京慕华信息科技有限公司可满足本项目需求」；
+  教务处网络教学质量报告写明「启动了长江雨课堂分中心」。租户域名 `changjiang.yuketang.cn`。
+- `wss://changjiang.yuketang.cn/wsapp/` 握手 **HTTP 101**；发 `requestlogin` 返回真实微信二维码直链
+  （`mp.weixin.qq.com/cgi-bin/showqrcode`），`expire_seconds=60`，另含 `loginid`。
+- 无 cookie 访问 `/api/v3/*` 返回 **HTTP 200 + code 50000 UNAUTHENTICATED**；
+  `/v2/api/web/courses/list` 返回 401；`/pc/web_login` 返回 **HTML 登录页**而非 JSON。
+- `cas.ztu.edu.cn` 存在但与雨课堂无信任关系，雨课堂不接受 CAS ticket。
+
+### 代码要点
+
+- 新增 10 个类：协议常量、HTTP 客户端、Cookie 容器、**自实现 WebSocket**（RFC 6455 子集，
+  因工程不引三方库）、课堂实时监听、四个模型类。
+- 新增 10 条 `SecureStrings`（索引 59~68），雨课堂域名与接口路径不进明文常量池。
+- cookie 走 `SecurePrefs`（Android Keystore 加密），与 sessionKey 同等待遇。
+- 页面 `FLAG_SECURE`，二维码等同登录凭证，禁止截屏录屏；本轮未为调试关闭。
+- 二维码图片单独开连接下载且**不带**雨课堂 cookie，避免登录态泄露给微信域名。
+
+### 刻意不做（设计决定）
+
+- **不自动签到**：签到是写操作且教师端可见，必须用户点击并二次确认。默认 `source=21`（等价扫码）。
+- **不自动答题**：只做「收到发题就提示」，不提交任何答案。
+- **不做后台常驻**：课堂 WebSocket 仅页面可见时连接，`onDestroy` 即断开。
+- 不枚举 bjid、不访问他人数据，沿用工程既有约束。
+
+### 真机（MuMu）实测
+
+- 首页第二排渲染为「空闲教室 / 学生评价 / 雨课堂 / 班级通讯录」，点击进入 `YuketangActivity`。
+- 首屏正常：标题、副标题、扫码说明、获取按钮、有效期说明均渲染，无 `FATAL EXCEPTION`。
+- 点击「获取登录二维码」后弹出对话框，二维码 ImageView 按 240dp（720×720px）渲染，
+  **图片加载成功**（未落到「加载失败」占位分支），倒计时从 60 秒正常递减（观测到剩余 54 秒）。
+- 非导出 Activity 无法用 `am start` 直启（`SecurityException: not exported`），属预期安全姿态。
+
+### 未验证（本轮无真实账号，不得当作已测）
+
+- 扫码确认后 `/pc/web_login` 是否真的返回 `sessionid`：**本轮未用真实微信扫码、未输入真实密码**。
+- 签到写操作是否成功：**未实际提交签到**。
+- 课堂 WebSocket 收到 `unlockproblem` 的时序、答题提交：**均未验证**。
+- cookie 2 天有效期的真实边界。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (212 tests)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.28.apk（1260222 字节）
+version                                  1.9.28 / versionCode 59
+dex / 签名清单 sha256-0                   c2cba55a9ba4ff61c5cd0c95004826dc4076e90acd47056ce1e8bfb20cb52e3a
+APK SHA-256                              022401644F3839AA536B07603CD4E954BB98EC3EB3E1E0BF548C7E3E894B1677
+apksigner                                Verifies，v2=true / v3=true，1 个签名者
+MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
+```

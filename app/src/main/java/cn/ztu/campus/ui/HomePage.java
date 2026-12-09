@@ -159,14 +159,14 @@ public class HomePage implements Page {
                 new int[]{0, 1, 2, 4}, new Runnable[]{
                 () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
                 this::openHotWater}));
-        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学籍预警", "班级通讯录"},
+        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "雨课堂", "班级通讯录"},
                 new int[]{cn.ztu.campus.R.drawable.ic_home_classroom,
                         cn.ztu.campus.R.drawable.ic_home_evaluation,
-                        cn.ztu.campus.R.drawable.ic_home_warning,
+                        cn.ztu.campus.R.drawable.ic_home_yuketang,
                         cn.ztu.campus.R.drawable.ic_home_contacts},
                 new int[]{1, 3, 5, 2}, new Runnable[]{
                 () -> openJwxtNative("N2155"), () -> openJwxtNative("N401605"),
-                () -> openJwxtNative("N105505"), this::openContacts}));
+                this::openYuketang, this::openContacts}));
         LinearLayout.LayoutParams serviceLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         serviceLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 4));
@@ -522,6 +522,10 @@ public class HomePage implements Page {
 
     private void openHotWater() {
         activity.startActivity(new android.content.Intent(activity, HotWaterActivity.class));
+    }
+
+    private void openYuketang() {
+        activity.startActivity(new android.content.Intent(activity, YuketangActivity.class));
     }
 
     private void openJwxtNative(String code) {

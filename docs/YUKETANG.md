@@ -1,0 +1,206 @@
+# 雨课堂接入（1.9.28）
+
+> 2026-12-09。本文档记录接入依据、协议要点与刻意不做的部分。
+> 结论先说：**登录与课堂列表在本轮已实测打通（真实拿到微信二维码）；签到、答题、课堂 WebSocket 未用真实账号验证。**
+
+---
+
+## 一、为什么是「长江雨课堂」
+
+不是猜的，学校两处官方文件互相印证：
+
+1. [昭通学院雨课堂教学服务单一来源采购公示](https://www.ztu.edu.cn/info/1042/14611.htm)（2026-05-15）
+   - 「学校自 2020 年引入雨课堂教学服务平台……每学期服务师生 1 万余人次，累计支撑教学活动 14.75 万余次」
+   - 「**仅北京慕华信息科技有限公司可满足本项目需求**」
+2. [教务处网络在线教学质量报告](http://jwc.ztu.edu.cn/tkbtx.pdf)
+   - 「经多次调试后**启动了「长江雨课堂」分中心**」
+
+所以租户域名是 `changjiang.yuketang.cn`，不是通用版 `www.yuketang.cn`。
+`YuketangSession.domain()` 固定返回前者，后者作为 `domainGeneric()` 备选保留。
+
+---
+
+## 二、实测结论（2026-12-09）
+
+| 项目 | 结果 |
+|---|---|
+| `wss://changjiang.yuketang.cn/wsapp/` 握手 | **HTTP 101**，通过 |
+| 发 `requestlogin` 拿二维码 | **成功**，返回 `mp.weixin.qq.com/cgi-bin/showqrcode` 直链 |
+| 返回字段 | `op, loginid, expire_seconds=60, ticket, qrcode, isReply` |
+| 无 cookie 访问 `/api/v3/*` | HTTP **200** + `{"code":50000,"msg":"UNAUTHENTICATED"}` |
+| 无 cookie 访问 `/v2/api/web/courses/list` | HTTP **401** |
+| 无 cookie 访问 `/pc/web_login` | HTTP 200 但返回 **HTML 登录页**，不是 JSON |
+| `cas.ztu.edu.cn` | 存在（Apereo CAS + 钉钉/微信登录），但**与雨课堂无信任关系** |
+
+### 从实测反推出来的两条硬规则
+
+1. **不能靠 HTTP 状态码判断成功**。`/api/v3/*` 鉴权失败也是 200，
+   必须看 body 的 `code`。→ `YuketangHttp.Response.isBusinessOk()`
+2. **换 cookie 后必须显式校验 `sessionid` 是否真的出现**。`/pc/web_login`
+   失败时返回 HTML 不报错。→ `YuketangSession.completeLogin()` 里的
+   `TextUtils.isEmpty(http.cookies().get("sessionid"))` 早退
+
+---
+
+## 三、协议清单
+
+### 登录（只能扫码）
+
+```
+WS  wss://{domain}/wsapp/
+  →  {"op":"requestlogin","role":"web","version":1.4,"type":"qrcode","from":"web"}
+  ←  {"ticket":"https://mp.weixin.qq.com/...","expire_seconds":60,"loginid":"..."}
+  ←  {"UserID":123,"Auth":"..."}        // 用户扫码确认后同一条连接推回
+POST /pc/web_login  {"UserID":..,"Auth":..}  → Set-Cookie
+```
+
+`version` 必须是浮点 `1.4`，写字符串服务端不认。
+二维码 60 秒过期，过期要重新申请。
+
+**没有账号密码登录**：旧版 `/pc/login/verify_pwd_login/` 在长江租户返回 HTML。
+**没有 CAS 打通**：雨课堂不接受学校 CAS ticket。
+
+### 课堂
+
+| 用途 | 方法 | 路径 |
+|---|---|---|
+| 在上的课 | GET | `/api/v3/classroom/on-lesson-upcoming-exam` → `data.onLessonClassrooms[]` |
+| 签到 | POST | `/api/v3/lesson/checkin` |
+| 拉课件 | GET | `/api/v3/lesson/presentation/fetch?presentation_id={id}` |
+| 交卷 | POST | `/api/v3/lesson/problem/answer` |
+| cookie 有效性 | GET | `/api/v3/user/basic-info` |
+
+签到载荷：
+
+```json
+{"source": 21, "lessonId": "123456", "joinIfNotIn": true}
+```
+
+`source`：`5`=公众号/网页 `14`=课堂暗号 `21`=二维码 `22`=暗号 `23`=APP。
+本工程默认用 `SOURCE_QRCODE`（21），与用户手动扫码等价。
+
+返回里拿三样东西：
+- `data.lessonToken` → WebSocket hello 的 `auth`
+- `data.identityId` → WebSocket hello 的 `userid`
+- 响应头 `Set-Auth` → 后续接口的 `Authorization: Bearer ...`（每次响应都可能刷新）
+
+### 课堂 WebSocket
+
+```
+WS wss://{domain}/wsapp/
+  → {"op":"hello","userid":..,"role":"student","auth":lessonToken,"lessonid":..}
+```
+
+| op | 含义 |
+|---|---|
+| `hello` / `fetchtimeline` | 首包，`timeline[]` 里有历史课件 |
+| `showpresentation` / `presentationupdated` / `presentationcreated` / `showfinished` | 换课件 |
+| `slidenav` | 老师翻页 |
+| **`unlockproblem`** | **发题**，`problem.prob` 是题目 id |
+| `extendtime` | 延长答题时间 |
+
+### 答题载荷
+
+```json
+{"dt": 1700000000000, "problemId": 123, "problemType": 1, "result": ["A"]}
+```
+
+- `dt` 要减一个 0~1000 的随机数，否则同秒重复提交会被判重
+- 主观题（type=5）的 `result` 是对象：`{"content":"...","pics":[{"pic":"","thumb":""}]}`
+- 填空题的 `result` 长度必须等于 `blanks` 数组长度
+
+### 题干解析的坑
+
+`problem.body` 为空时题干藏在 `slide.shapes[]`，要取 `Left` 最小的 shape 的 `Text`。
+这是雨课堂把题干当画布对象渲染的历史遗留。→ `YklProblem.bodyFromShapes()`
+
+---
+
+## 四、代码结构
+
+```
+app/src/main/java/cn/ztu/campus/yuketang/
+├── YuketangProtocol.java   常量、题型、错误码
+├── YuketangSession.java    会话：登录态 + 全部业务接口
+├── YuketangHttp.java       HTTP 客户端（HttpURLConnection）
+├── CookieJar.java          cookie 容器
+├── MiniWebSocket.java      WebSocket 客户端（RFC 6455 子集）
+├── LessonSocket.java       课堂实时监听
+├── YklLesson.java          课堂模型
+├── YklProblem.java         习题模型 + shapes 兜底
+├── YklPresentation.java    课件模型
+└── QrTicket.java           二维码模型
+```
+
+UI：`app/src/main/java/cn/ztu/campus/ui/YuketangActivity.java`
+
+**为什么自己写 WebSocket**：本工程约定不引三方库（离线可构建、无 AndroidX），
+framework 没有 WebSocket 客户端。`MiniWebSocket` 只实现用到的那部分：
+wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
+
+**为什么自己写 HTTP**：同理，用 `HttpURLConnection`。没有 OkHttp。
+
+---
+
+## 五、刻意不做的部分
+
+这三条是设计决定，不是没做完：
+
+1. **不自动签到**。签到是写操作且在教师端可见。必须用户点击并二次确认。
+   未确认就替用户签到，一旦本人不在场，责任在 App。
+2. **不自动答题**。本轮只做到「收到发题就提示」，答题入口留给后续独立页面。
+   自动提交错误答案比不提交更糟。
+3. **不做后台常驻**。课堂 WebSocket 只在本页可见时连接，`onDestroy` 立即断开。
+   常驻会被国产 ROM 杀、耗电，且没有真实收益（用户不看页面时发题提醒也没意义）。
+
+另外：**不做全校通讯录、不枚举 bjid**，与工程既有约束一致——本页只访问登录账号自己的课堂。
+
+---
+
+## 六、安全处理
+
+1. **`FLAG_SECURE`**：本页显示登录二维码（等同凭证）与个人课程信息，禁止截屏录屏。
+   没有为了调试而关闭。
+2. **域名进 `SecureStrings`**：新增索引 59~68，走既有的 XOR+Base64 常量池，
+   `strings classes.dex` 捞不到 `changjiang.yuketang.cn` 与各接口路径。
+3. **cookie 走 `SecurePrefs`**：与 sessionKey 同等待遇，Android Keystore 加密后落盘，
+   不是明文 XML。
+4. **二维码图片请求不带 cookie**：`downloadBitmap()` 单独开连接，不附带雨课堂 cookie，
+   避免把登录态发给微信域名。
+
+---
+
+## 七、验证状态
+
+### 已验证
+
+- [x] `wss://changjiang.yuketang.cn/wsapp/` 握手 101
+- [x] `requestlogin` 返回真实微信二维码直链（本轮实测）
+- [x] 各接口鉴权行为（200 + code 50000 / 401 / HTML）本轮实测
+- [x] 雨课堂模块 JVM 编译通过（`javac` exit=0）
+- [x] 全量 Gradle 编译通过
+- [x] 单测 212 项通过（未新增失败）
+- [x] MuMu 覆盖安装，`firstInstallTime` 未变
+
+### 未验证（需要真实账号，本轮未做）
+
+- [ ] 扫码后 `/pc/web_login` 是否真的返回 `sessionid`（**未用真实密码或微信扫码登录**）
+- [ ] 签到写操作是否成功（**未实际提交签到**）
+- [ ] 课堂 WebSocket 收到 `unlockproblem` 的实际时序
+- [ ] 答题提交是否被接受（**未提交任何答案**）
+- [ ] cookie 2 天有效期的真实边界
+
+**不要把这些写成已验证。** 下一次有真实账号时逐项补。
+
+---
+
+## 八、已知风险
+
+1. **协议随时会变**。雨课堂没有版本化 API 契约。参考项目记录过
+   「2024.10 服务端修复了网页端返回答案的 feature，答案提示功能直接失效」。
+   → 所有调用按「失败可降级」写：失败时 UI 显示明确原因，不崩、不显示假数据。
+2. **扫码体验是死结**。用户必须掏出微信扫。因为二维码是公众号二维码，
+   不是 OAuth 授权链接，App 内无法直接唤起微信授权。
+   → 缓解：cookie 有效期内不用重复扫；过期前提示。
+3. **`Set-Auth` 会刷新**。调用方必须每次用最新的，本工程把 `lesson.authorization`
+   作为可变字段持续覆盖。

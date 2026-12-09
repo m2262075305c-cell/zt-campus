@@ -102,6 +102,18 @@ public final class SecureStrings {
             "dQkmGSQZFgVXXkYZOQAaSRsGBARCABQKdRcsCTU=", // 56 /settlement/recharge/pay/mode
             "dQ8wCCJaGgZUXw==", // 57 /user/info
             "dQkmGSQZFgVXXkYZKgkQURsNTBMIEx0SKB0mQjIUHwlcU1c=", // 58 /settlement/alipay/recharge/balance
+            // ===== 雨课堂（长江租户）=====
+            // 学校用的是长江雨课堂分中心，见 docs/YUKETANG.md 与采购公示。
+            "ORIiAzcfGglcVxxPPg4cVRsaBE8OHg==", // 59 changjiang.yuketang.cn
+            "LQ00QykAGA1GUVxRZQYX", // 60 www.yuketang.cn
+            "dQ0wDCAFXA==", // 61 /wsapp/
+            "dRszBH8DQEdeVUFFJAtWQhIRAAoEHg==", // 62 /api/v3/lesson/checkin
+            "dRszBH8DQEdRXFNFOBcWThdbDA9AHBAAKRUtQCUFEAdfWVxRZgABQBc=", // 63 /api/v3/classroom/on-lesson-upcoming-exam
+            "dRszBH8DQEdeVUFFJAtWUQgREAQDBBQHMxUtQjYQBwta", // 64 /api/v3/lesson/presentation/fetch
+            "dRszBH8DQEdeVUFFJAtWUQgbAQ0IHVoSNAk0CCI=", // 65 /api/v3/lesson/problem/answer
+            "dRszBH8DQEdHQ1dEZAcYUhMXTggDFho=", // 66 /api/v3/user/basic-info
+            "dQogQicQETdeX1VfJQ==", // 67 /pc/web_login
+            "dQxxQjEFGkdFVVAZPhYcUxMaBQ4=", // 68 /v2/api/web/userinfo
     };
 
     /**

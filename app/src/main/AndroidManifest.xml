@@ -48,6 +48,10 @@
             android:exported="false"
             android:label="趣智校园热水" />
         <activity
+            android:name=".ui.YuketangActivity"
+            android:exported="false"
+            android:label="雨课堂" />
+        <activity
             android:name=".ui.HotWaterRechargeActivity"
             android:exported="false"
             android:label="账户充值"

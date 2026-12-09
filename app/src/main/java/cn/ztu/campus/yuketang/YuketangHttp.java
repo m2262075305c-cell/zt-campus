@@ -1,0 +1,216 @@
+package cn.ztu.campus.yuketang;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.net.ssl.HttpsURLConnection;
+
+/**
+ * 雨课堂 HTTP 客户端。
+ *
+ * <p>只用 {@link HttpURLConnection}，不引三方库——与工程「离线可构建」的约束一致。
+ *
+ * <p><b>两个必须记住的服务端行为</b>（2026-12-09 实测）：
+ * <ol>
+ *   <li>{@code /api/v3/*} 鉴权失败也返回 <b>HTTP 200</b>，body 是
+ *       {@code {"code":50000,"msg":"UNAUTHENTICATED"}}。判定成功只能看 body 的 code，
+ *       不能用 HTTP 状态码。</li>
+ *   <li>{@code /pc/web_login} 在无 cookie 时返回 <b>HTML 登录页</b>而不是 JSON。
+ *       所以换 cookie 后必须显式校验是否真的拿到了 sessionid，否则会静默失败。</li>
+ * </ol>
+ */
+public final class YuketangHttp {
+
+    private static final int TIMEOUT_MS = 15000;
+
+    /** 统一响应：HTTP 状态 + 解析后的 JSON（解析失败时 json 为 null）。 */
+    public static final class Response {
+        public final int status;
+        public final String raw;
+        public final JSONObject json;
+        public final Map<String, List<String>> headers;
+
+        Response(int status, String raw, JSONObject json, Map<String, List<String>> headers) {
+            this.status = status;
+            this.raw = raw;
+            this.json = json;
+            this.headers = headers;
+        }
+
+        public boolean isNetworkOk() {
+            return status >= 200 && status < 400;
+        }
+
+        /** 雨课堂语义上的成功：body code == 0。 */
+        public boolean isBusinessOk() {
+            return json != null && json.optInt("code", -1) == YuketangProtocol.CODE_OK;
+        }
+
+        public boolean isUnauthenticated() {
+            return json != null && json.optInt("code", 0) == YuketangProtocol.CODE_UNAUTHENTICATED;
+        }
+
+        public String message() {
+            if (json != null) {
+                String msg = json.optString("msg", "");
+                if (!msg.isEmpty() && !"null".equals(msg)) return msg;
+            }
+            if (!isNetworkOk()) return "HTTP " + status;
+            return "";
+        }
+
+        /** data 字段：可能是对象、数组或字符串，统一取已解出来的 JSON。 */
+        public JSONObject dataObject() {
+            return json == null ? null : json.optJSONObject("data");
+        }
+
+        /** data 的直接字符串形态（便于透传给 UI）。 */
+        public String dataText() {
+            if (json == null || json.isNull("data")) return "";
+            Object value = json.opt("data");
+            return value == null ? "" : String.valueOf(value);
+        }
+    }
+
+    private final String domain;
+    private final CookieJar jar = new CookieJar();
+
+    public YuketangHttp(String domain) {
+        this.domain = domain;
+    }
+
+    public String domain() {
+        return domain;
+    }
+
+    public CookieJar cookies() {
+        return jar;
+    }
+
+    public void restoreCookies(String raw) {
+        jar.load(raw);
+    }
+
+    public String cookieHeader() {
+        return jar.header();
+    }
+
+    /** 带 Authorization 的业务 GET。 */
+    public Response get(String path, String authorization) {
+        return request("GET", path, null, authorization, null);
+    }
+
+    /** 带 Authorization 的业务 POST。 */
+    public Response post(String path, JSONObject body, String authorization) {
+        return request("POST", path, body == null ? null : body.toString(), authorization, null);
+    }
+
+    /**
+     * 底层请求。
+     *
+     * @param path          以 / 开头的路径
+     * @param authorization 可空；有值时作为 Bearer
+     * @param referer       可空；雨课堂部分接口校验来源页
+     */
+    public Response request(String method, String path, String body,
+                            String authorization, String referer) {
+        String urlString = "https://" + domain + (path.startsWith("/") ? path : "/" + path);
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlString).openConnection();
+            if (conn instanceof HttpsURLConnection) {
+                ((HttpsURLConnection) conn).setSSLSocketFactory(
+                        (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault());
+            }
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", YuketangProtocol.UA);
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+
+            String cookie = jar.header();
+            if (!cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+            if (authorization != null && !authorization.isEmpty()) {
+                conn.setRequestProperty("Authorization", authorization);
+            }
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+
+            if (body != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                String csrf = jar.csrfToken();
+                if (!csrf.isEmpty()) conn.setRequestProperty("x-csrftoken", csrf);
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+
+            int status = conn.getResponseCode();
+            captureCookies(conn);
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String raw = stream == null ? "" : readAll(stream);
+            JSONObject json = parse(raw);
+            return new Response(status, raw, json, conn.getHeaderFields());
+        } catch (Exception exc) {
+            // 网络异常不抛出：调用方按 null json + 非 2xx 处理，UI 显示失败态
+            return new Response(-1, "", null, new LinkedHashMap<>());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * 从响应头收集 Set-Cookie。
+     *
+     * <p>注意 {@code getHeaderFields()} 的 key 大小写不固定，且同名头会合并成 List，
+     * 不能只取第一个。
+     */
+    private void captureCookies(HttpURLConnection conn) {
+        Map<String, List<String>> fields = conn.getHeaderFields();
+        if (fields == null) return;
+        for (Map.Entry<String, List<String>> entry : fields.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || !"set-cookie".equalsIgnoreCase(key)) continue;
+            List<String> values = entry.getValue();
+            if (values == null) continue;
+            for (String value : values) {
+                jar.applySetCookie(value);
+            }
+        }
+    }
+
+    private static JSONObject parse(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty() || !text.startsWith("{")) return null;
+        try {
+            return new JSONObject(text);
+        } catch (Exception exc) {
+            return null;
+        }
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) > 0) {
+            out.write(buffer, 0, read);
+        }
+        return out.toString("UTF-8");
+    }
+}
