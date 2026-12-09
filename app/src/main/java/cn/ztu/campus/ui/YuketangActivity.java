@@ -28,6 +28,8 @@ import java.util.concurrent.Executors;
 import cn.ztu.campus.yuketang.LessonSocket;
 import cn.ztu.campus.yuketang.QrTicket;
 import cn.ztu.campus.yuketang.YklLesson;
+import cn.ztu.campus.yuketang.YuketangCheckinService;
+import cn.ztu.campus.yuketang.YuketangCheckinStore;
 import cn.ztu.campus.yuketang.YuketangProtocol;
 import cn.ztu.campus.yuketang.YuketangSession;
 
@@ -50,11 +52,14 @@ public final class YuketangActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private YuketangSession session;
+    private YuketangCheckinStore checkinStore;
     private LinearLayout content;
     private TextView statusText;
     private boolean busy;
 
     private LessonSocket socket;
+
+    private static final int REQUEST_NOTIFICATIONS = 2102;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,6 +70,7 @@ public final class YuketangActivity extends Activity {
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
 
         session = new YuketangSession(this);
+        checkinStore = new YuketangCheckinStore(this);
 
         LinearLayout root = Ui.linear(this, true);
         root.setBackground(Ui.pageBackground());
@@ -158,9 +164,11 @@ public final class YuketangActivity extends Activity {
         account.addView(row);
         content.addView(account, cardParams());
 
+        content.addView(autoCheckinCard(), cardParams());
+
         LinearLayout actions = Ui.card(this);
         actions.addView(Ui.bold(this, "在上的课", 16, Ui.TEXT));
-        actions.addView(Ui.caption(this, "签到需要你手动确认，不会自动提交。"));
+        actions.addView(Ui.caption(this, "手动签到需要你确认；开启自动签到后由后台服务代为提交。"));
         TextView refresh = Ui.button(this, busy ? "正在查询…" : "刷新课堂列表");
         refresh.setEnabled(!busy);
         refresh.setOnClickListener(v -> loadLessons());
@@ -171,6 +179,109 @@ public final class YuketangActivity extends Activity {
         content.addView(actions, cardParams());
 
         loadLessons();
+    }
+
+    // ==================================================================
+    // 自动签到
+    // ==================================================================
+
+    private View autoCheckinCard() {
+        LinearLayout card = Ui.card(this);
+        boolean enabled = checkinStore.isEnabled();
+
+        LinearLayout head = Ui.linear(this, false);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = Ui.linear(this, true);
+        texts.addView(Ui.bold(this, "自动签到", 16, Ui.TEXT));
+        texts.addView(Ui.caption(this, enabled
+                ? "已开启：上课期间每 30 秒检查一次"
+                : "未开启：只在你手动点击时签到"));
+        head.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setChecked(enabled);
+        toggle.setContentDescription("自动签到开关");
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) enableAutoCheckin();
+            else disableAutoCheckin();
+        });
+        head.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(head);
+
+        TextView note = Ui.caption(this,
+                "开启后会常驻一条通知，随时可以停止。"
+                        + "签到记录会提交到雨课堂，教师端可见。");
+        note.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(note);
+
+        if (enabled) {
+            List<String> signed = checkinStore.signedLessons();
+            String summary = signed.isEmpty()
+                    ? "本机还没有自动签到记录"
+                    : "本机已记录 " + signed.size() + " 次自动签到";
+            TextView stats = Ui.caption(this, summary);
+            stats.setPadding(0, Ui.dp(this, 6), 0, 0);
+            card.addView(stats);
+        }
+        return card;
+    }
+
+    private void enableAutoCheckin() {
+        if (!hasNotificationPermission()) {
+            requestNotificationPermission();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("开启自动签到")
+                .setMessage("开启后，上课期间会自动为你提交雨课堂签到，"
+                        + "并在通知栏常驻一条状态。\n\n"
+                        + "签到记录会真实提交，教师端可见。确定开启？")
+                .setPositiveButton("开启", (d, w) -> {
+                    checkinStore.setEnabled(true);
+                    YuketangCheckinService.start(this);
+                    setStatus("自动签到已开启");
+                    render();
+                })
+                .setNegativeButton("取消", (d, w) -> {
+                    // 取消时把开关拨回去
+                    render();
+                })
+                .setOnCancelListener(d -> render())
+                .show();
+    }
+
+    private void disableAutoCheckin() {
+        checkinStore.setEnabled(false);
+        YuketangCheckinService.stop(this);
+        setStatus("自动签到已关闭");
+        render();
+    }
+
+    private boolean hasNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return true;
+        return checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                REQUEST_NOTIFICATIONS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQUEST_NOTIFICATIONS) return;
+        if (results.length > 0
+                && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            enableAutoCheckin();
+        } else {
+            setStatus("未授予通知权限，无法开启自动签到");
+            render();
+        }
     }
 
     // ==================================================================
@@ -491,6 +602,10 @@ public final class YuketangActivity extends Activity {
                 .setMessage("将清除本机保存的雨课堂登录状态，下次使用需要重新扫码。")
                 .setPositiveButton("退出", (d, w) -> {
                     disconnectSocket();
+                    // 先停服务再清状态，避免服务在清理后还拿着旧记录继续签
+                    YuketangCheckinService.stop(YuketangActivity.this);
+                    checkinStore.setEnabled(false);
+                    checkinStore.clear();
                     session.clear();
                     setStatus("已退出");
                     render();

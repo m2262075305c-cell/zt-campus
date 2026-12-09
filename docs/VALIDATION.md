@@ -4068,3 +4068,72 @@ APK SHA-256                              022401644F3839AA536B07603CD4E954BB98EC3
 apksigner                                Verifies，v2=true / v3=true，1 个签名者
 MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
 ```
+
+## 1.9.29 雨课堂自动签到（阶段一）（2026-12-09）
+
+在 1.9.28 的雨课堂模块上增加**自动签到**。签到走协议层，不需要摄像头、不需要解码
+教师端的动态二维码。
+
+### 为什么不需要扫动态码
+
+拉取 dvdsanyi/Yuketang-Helper-Web 源码确认（`backend/lesson.py` 第 217-234 行），
+签到请求体只有：
+
+    {"source": 21, "lessonId": <id>}
+
+**不含任何二维码内容**。`source=21` 只是让教师端把签到方式显示为「扫码」，
+真正的凭证是 `lessonId` + cookie。所以「动态码签到」的正确实现是轮询
+`/api/v3/classroom/on-lesson-upcoming-exam` 发现新课后直接 POST 签到，
+比对着投影幕扫码可靠得多，也不受座位距离、反光、遮挡影响。
+
+### 新增内容
+
+- `YuketangCheckinPolicy`：纯逻辑判定（该不该签、是否已签、失败上限、轮询节奏），
+  可 JVM 单测。
+- `YuketangCheckinStore`：本地状态（总开关、已签到 lessonId、失败计数），
+  走 `LocalStore` 因此按账号隔离。
+- `YuketangCheckinService`：前台服务，常驻通知 + 轮询。
+- `YuketangActivity`：新增「自动签到」卡片与开关，开启前二次确认。
+- 清单新增 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 权限与 service 声明。
+
+### 关键设计
+
+- **按 lessonId 去重**：签到接口每调一次教师端就多一条记录。已签记录持久化，
+  同一 lessonId 只签一次；集合上限 512，超出裁掉最旧的。
+- **失败上限 3 次**：课堂失效时无限重试没有意义，达到上限就放弃这一节。
+- **轮询节奏**：有课 30 秒、无课 5 分钟。无课拉长是为省电，不是为了隐蔽。
+- **常驻通知直白写「雨课堂自动签到」**，带「停止」按钮。这是系统对前台服务的
+  要求，也是必要的告知——用户必须知道 App 在替他签到。
+- **退出登录时先停服务再清状态**，避免服务拿着旧记录继续签。
+
+### 真机（MuMu）实测
+
+- 覆盖安装成功，`firstInstallTime=2026-12-04 18:28:49` 未变。
+- root 拉起前台服务：`isForeground=true`、`foregroundId=2101`、
+  通知渠道 `yuketang_checkin`、`actions=1`（停止按钮）。
+- 服务持续运行无崩溃；轮询期间进程存活正常。
+- 发 `ACTION_STOP` 后服务记录消失、通知 id 2101 清除，停止链路有效。
+- `exported=false` 生效：外部 shell 以非 root 身份启动服务被
+  `Permission Denial: not exported` 拒绝，属预期安全姿态。
+- 未登录时页面不渲染自动签到卡片，只显示扫码入口。
+
+### 未验证（本轮无真实账号）
+
+- **未用真实账号完成扫码登录**，因此「真实课堂自动签到是否成功」未验证。
+- 未验证服务在真实课堂出现时能否在 30 秒内发现并签到。
+- 未验证国产 ROM 后台存活（MuMu 是模拟器，行为与真机不同）。
+- 测试期间注入的假 cookie 被 `checkCookie()` 正确拒绝并清除会话，
+  说明失效处理路径有效，但这不等于真实登录态可用。
+
+### 构建与回归
+
+```text
+tools/selftest/run.ps1                    OK (230 tests，新增 18 项)
+Gradle compileDebugJavaWithJavac          BUILD SUCCESSFUL
+APK                                      artifacts/ZTCampus-1.9.29.apk（1263624 字节）
+version                                  1.9.29 / versionCode 60
+dex / 签名清单 sha256-0                   49cc170ca2a1a776138e6bfc25f7d20999f7cc23f25e44f48a92c46d3411f7a4
+APK SHA-256                              924C3B38542D302387EB300E1C9475D47F67DC0D7A19BB9ACFFD5495161FB77D
+apksigner                                Verifies，v2=true / v3=true，1 个签名者
+MuMu 覆盖安装                            成功，firstInstallTime=2026-12-04 18:28:49（未变）
+```
