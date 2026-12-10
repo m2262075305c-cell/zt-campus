@@ -2,6 +2,7 @@ package cn.ztu.campus.data;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONArray;
@@ -156,6 +157,73 @@ public class ElectricBalanceTest {
         // 业务错误不能误判成凭证问题，否则会无故清掉用户 token
         assertFalse(ElectricProtocol.isAuthFailure(ElectricProtocol.CODE_BUSINESS_ERROR));
         assertFalse(ElectricProtocol.isAuthFailure(ElectricProtocol.CODE_OK));
+    }
+
+    // ------------------------------------------------------------------
+    // 手动录入（兜底方案）的输入校验
+    //
+    // 放在本文件而不是新建一个测试类：既有的 tools/selftest/run.ps1 注册表
+    // 正被另一个会话改动（主题相关），这里不再往里加条目，避免互相抢同一个文件。
+    // 逻辑仍然由 JVM 单测覆盖。
+    // ------------------------------------------------------------------
+
+    @Test
+    public void manualAmountAcceptsUserCopiedFormats() {
+        // 用户是从钉钉页面上照抄的：单位、货币符号、千分位都可能一起粘进来
+        assertEquals(25.5, ElectricBalance.parseManualAmount("25.5"), 0.001);
+        assertEquals(25.5, ElectricBalance.parseManualAmount(" 25.50 "), 0.001);
+        assertEquals(25.5, ElectricBalance.parseManualAmount("￥25.50"), 0.001);
+        assertEquals(25.5, ElectricBalance.parseManualAmount("¥25.5"), 0.001);
+        assertEquals(25.5, ElectricBalance.parseManualAmount("25.50 元"), 0.001);
+        assertEquals(1234.56, ElectricBalance.parseManualAmount("1,234.56"), 0.001);
+        assertEquals(0.0, ElectricBalance.parseManualAmount("0"), 0.001);
+    }
+
+    @Test
+    public void manualAmountRejectsGarbage() {
+        // 关键：非法输入返回 null，UI 提示重填。
+        // 绝不能在解析失败时落一个 0——余额 0 会被当成欠费断电。
+        assertNull(ElectricBalance.parseManualAmount(null));
+        assertNull(ElectricBalance.parseManualAmount(""));
+        assertNull(ElectricBalance.parseManualAmount("   "));
+        assertNull(ElectricBalance.parseManualAmount("abc"));
+        assertNull(ElectricBalance.parseManualAmount("-1"));
+        assertNull(ElectricBalance.parseManualAmount("25.5.5"));
+        assertNull(ElectricBalance.parseManualAmount("1e5"));
+        // 超过上限（10 万）基本是把学号/房间号填进来了
+        assertNull(ElectricBalance.parseManualAmount("100001"));
+        // 全角数字不在支持范围，宁可让人重填
+        assertNull(ElectricBalance.parseManualAmount("２５"));
+    }
+
+    @Test
+    public void manualAmountRoundsToTwoDecimals() {
+        Double v = ElectricBalance.parseManualAmount("25.500");
+        assertEquals(25.5, v, 0.001);
+        assertEquals("25.50", ElectricBalance.amountText(v));
+    }
+
+    @Test
+    public void manualBatteryAllowsOneDecimal() {
+        assertEquals(51.2, ElectricBalance.parseManualBattery("51.2"), 0.001);
+        assertNull(ElectricBalance.parseManualBattery(""));
+        assertNull(ElectricBalance.parseManualBattery("很多"));
+    }
+
+    @Test
+    public void amountTextShowsDashForUnknown() {
+        // 未知值显示「—」，不显示 0
+        assertEquals("—", ElectricBalance.amountText(null));
+        assertEquals("—", ElectricBalance.amountText(Double.NaN));
+        assertEquals("25.50", ElectricBalance.amountText(25.5));
+        assertEquals("0.00", ElectricBalance.amountText(0.0));
+    }
+
+    @Test
+    public void lowThresholdConstantMatchesIsLow() throws Exception {
+        assertEquals(10.0, ElectricBalance.LOW_THRESHOLD, 0.001);
+        assertTrue(ElectricBalance.fromJson(json("{\"electricBalance\":7.5}")).isLow());
+        assertFalse(ElectricBalance.fromJson(json("{\"electricBalance\":10.0}")).isLow());
     }
 
     @Test
