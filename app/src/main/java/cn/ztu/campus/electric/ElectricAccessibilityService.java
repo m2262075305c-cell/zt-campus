@@ -42,6 +42,8 @@ public final class ElectricAccessibilityService extends AccessibilityService {
     private ElectricReadingStore store;
     private long lastHandledAt;
     private int lastWindowId = -1;
+    /** 本轮已经见过的事件类型。用于证明钉钉到底抛了哪些类型，而不是靠猜。 */
+    private final java.util.HashSet<Integer> seenTypes = new java.util.HashSet<>();
 
     @Override
     protected void onServiceConnected() {
@@ -100,9 +102,18 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         if (pkg == null || !DINGTALK_PACKAGE.contentEquals(pkg)) return;
 
         int type = event.getEventType();
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                && type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        boolean handled = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+        if (!handled) {
+            // 配置已放到 typeAllMask：别的类型也照实记一笔（每型只记一次），
+            // 这样才能区分「钉钉什么都不抛」和「抛的是我们没订阅的类型」。
+            if (seenTypes.add(type)) {
+                ElectricReadDiagnostics.append(this, "TYPE",
+                        "type=" + type + " class="
+                                + (event.getClassName() == null ? "" : event.getClassName())
+                                + " (未参与解析)");
+            }
             return;
         }
 

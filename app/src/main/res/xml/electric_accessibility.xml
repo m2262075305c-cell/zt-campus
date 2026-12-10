@@ -8,6 +8,10 @@
   - 不声明 canRequestFilterKeyEvents / canPerformGestures，
     服务没有任何执行手势或按键的能力。
 
+  eventTypes 用 typeAllMask（对齐 ziwenL/self-service 等钉钉自动化项目的实测配置）：
+  只订阅三种事件时，若钉钉的 H5 容器只抛别的类型（scrolled/focus/window changes），
+  服务就永远收不到内容。多订阅的代价只是几个用不上的事件，服务端有配额闸。
+
   三个 flag 是 1.9.34 补的，缺任何一个都会读不到钉钉的 H5 内容：
   - flagRetrieveInteractiveWindows：允许 getWindows() 拿到所有窗口。
     钉钉的电费页是 H5，可能渲染在子窗口/独立 WebView 里，
@@ -17,7 +21,7 @@
   - flagReportViewIds：带上 viewId，便于把「余额」标签和它的数值节点关联起来。
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewTextChanged"
+    android:accessibilityEventTypes="typeAllMask"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews|flagReportViewIds"
     android:canRetrieveWindowContent="true"
