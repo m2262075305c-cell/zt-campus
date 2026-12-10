@@ -119,8 +119,6 @@ public final class ElectricActivity extends Activity {
             loadRecords();
             // 已授权时把自动读取也带上，两种数据互为参考
             content.addView(autoReadCard(), cardParams());
-            // 兜底：读屏这条路不通时，用户还能自己填一次
-            content.addView(manualCard(), cardParams());
         }
     }
 
@@ -236,7 +234,6 @@ public final class ElectricActivity extends Activity {
      */
     private void renderNeedAuth() {
         content.addView(primaryReadCard(), cardParams());
-        content.addView(manualCard(), cardParams());
         content.addView(advancedCard(), cardParams());
     }
 
@@ -282,21 +279,7 @@ public final class ElectricActivity extends Activity {
                 card.addView(Ui.caption(this,
                         extra + "读取于 " + readings.readAtText()));
             } else {
-                // 读屏还没出数时，把手动记录顶上来——否则用户看到的是「什么都没有」，
-                // 而实际上他昨天填过一次
-                ElectricReadingStore manual = new ElectricReadingStore(this);
-                if (manual.hasManual()) {
-                    TextView value = Ui.bold(this,
-                            ElectricBalance.amountText(manual.manualBalance()) + " 元", 24, Ui.TEXT);
-                    value.setPadding(0, Ui.dp(this, 14), 0, 0);
-                    card.addView(value);
-                    card.addView(Ui.caption(this,
-                            "手动录入于 " + manual.manualAtText() + "（读屏尚未读到，见下方输入框可更新）"));
-                } else {
-                    card.addView(Ui.caption(this,
-                            "还没有读到数据，去钉钉打开一次电费页即可；"
-                                    + "或者直接在下面手动填一次。"));
-                }
+                card.addView(Ui.caption(this, "还没有读到数据，去钉钉打开一次电费页即可。"));
             }
         } else {
             card.addView(Ui.caption(this,
@@ -322,127 +305,6 @@ public final class ElectricActivity extends Activity {
                     "只读取钉钉界面的文字，不点击、不修改任何东西，"
                             + "也不会读取其它应用的界面。"));
         }
-        return card;
-    }
-
-    /**
-     * 手动录入余额（兜底方案）。
-     *
-     * <p><b>为什么要有它</b>：读屏依赖钉钉把 H5 的文字暴露给无障碍，
-     * 这一点不受我们控制（三条技术路线都试过，见 docs/HANDOFF.md §4）。
-     * 手动录入零权限依赖，即使读屏永远拿不到数据，用户也能得到
-     * 「余额 23.50 元，低于 10 元会提醒」这个最核心的价值。
-     *
-     * <p><b>为什么不自动刷新</b>：没有任何接口能替用户拿到最新余额，
-     * 所以这里只做「用户看到什么就填什么」。卡片上必须写清录入时间，
-     * 否则三天前的数字会被当成实时余额——那比不显示更危险。
-     */
-    private View manualCard() {
-        LinearLayout card = Ui.card(this);
-        ElectricReadingStore readings = new ElectricReadingStore(this);
-
-        card.addView(Ui.bold(this, "自己填一次余额", 16, Ui.TEXT));
-        card.addView(Ui.caption(this,
-                "读屏读不到时用它：照着钉钉里看到的数字填一次。"
-                        + "只存在本机用于低余额提醒，不上传、不参与支付。"));
-
-        if (readings.hasManual()) {
-            Double amount = readings.manualBalance();
-            TextView value = Ui.bold(this,
-                    ElectricBalance.amountText(amount) + " 元", 24, Ui.TEXT);
-            value.setPadding(0, Ui.dp(this, 12), 0, 0);
-            card.addView(value);
-
-            String extra = "";
-            if (readings.manualBattery() != null) {
-                extra = "剩余 " + ElectricBalance.amountText(readings.manualBattery()) + " 度 · ";
-            }
-            card.addView(Ui.caption(this,
-                    extra + "手动录入于 " + readings.manualAtText()));
-
-            if (amount != null && amount < ElectricBalance.LOW_THRESHOLD) {
-                TextView warn = Ui.text(this,
-                        "余额低于 " + (int) ElectricBalance.LOW_THRESHOLD + " 元，建议尽快充值。",
-                        14, Ui.RED);
-                warn.setPadding(0, Ui.dp(this, 8), 0, 0);
-                card.addView(warn);
-            }
-
-            TextView clear = Ui.caption(this, "清除这条记录 ›");
-            clear.setPadding(0, Ui.dp(this, 10), 0, 0);
-            clear.setOnClickListener(v -> {
-                new ElectricReadingStore(this).clearManual();
-                setStatus("已清除手动记录");
-                render();
-            });
-            card.addView(clear);
-        }
-
-        EditText amountInput = Ui.input(this, "余额（元），如 25.50");
-        amountInput.setSingleLine(true);
-        amountInput.setInputType(InputType.TYPE_CLASS_NUMBER
-                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        LinearLayout.LayoutParams amountLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        amountLp.topMargin = Ui.dp(this, 12);
-        card.addView(amountInput, amountLp);
-
-        EditText batteryInput = Ui.input(this, "剩余电量（度），可不填");
-        batteryInput.setSingleLine(true);
-        batteryInput.setInputType(InputType.TYPE_CLASS_NUMBER
-                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        LinearLayout.LayoutParams batteryLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        batteryLp.topMargin = Ui.dp(this, 8);
-        card.addView(batteryInput, batteryLp);
-
-        TextView save = Ui.button(this, "保存余额");
-        save.setContentDescription("保存手动填写的电费余额");
-        save.setOnClickListener(v -> {
-            String rawAmount = amountInput.getText().toString().trim();
-            Double amount = ElectricBalance.parseManualAmount(rawAmount);
-            if (amount == null) {
-                // 三种失败分开说，否则「填了个 999999」会被当成「格式不对」，用户不知道该改哪
-                if (rawAmount.isEmpty()) {
-                    setStatus("请先填余额");
-                } else if (rawAmount.replaceAll("[^0-9]", "").length() > 0) {
-                    setStatus("余额超出合理范围（0 ~ 100000 元），请核对");
-                } else {
-                    setStatus("余额请填数字，例如 25.50");
-                }
-                amountInput.requestFocus();
-                return;
-            }
-            String rawBattery = batteryInput.getText().toString().trim();
-            Double battery = null;
-            if (!rawBattery.isEmpty()) {
-                battery = ElectricBalance.parseManualBattery(rawBattery);
-                if (battery == null) {
-                    boolean numeric = rawBattery.replaceAll("[^0-9]", "").length() > 0;
-                    setStatus(numeric
-                            ? "电量超出合理范围（0 ~ 100000 度），请核对"
-                            : "电量请填数字，例如 51.2；不想填就留空");
-                    batteryInput.requestFocus();
-                    return;
-                }
-            }
-            new ElectricReadingStore(this).saveManual(amount, battery);
-            setStatus("已记录 " + ElectricBalance.amountText(amount) + " 元");
-            render();
-        });
-        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        saveLp.topMargin = Ui.dp(this, 12);
-        card.addView(save, saveLp);
-
-        TextView open = Ui.outlineButton(this, "打开钉钉看余额");
-        open.setContentDescription("打开钉钉，之后自行进入数智昭院的电费页查看余额");
-        open.setOnClickListener(v -> openDingTalkApp());
-        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        openLp.topMargin = Ui.dp(this, 8);
-        card.addView(open, openLp);
-
         return card;
     }
 
