@@ -47,6 +47,46 @@ public final class ElectricAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         store = new ElectricReadingStore(this);
+        // 连上就落一行，用户「以为开了其实没开」时这一行就是证据
+        ElectricReadDiagnostics.session(this, "service connected");
+        ElectricReadDiagnostics.append(this, "CONFIG", configSnapshot());
+    }
+
+    /**
+     * 运行期无障碍配置快照。
+     *
+     * <p>XML 里写了 flag 不等于运行时生效：ROM 可能忽略、旧包可能没带新配置。
+     * 这里把系统实际交给服务的 {@code AccessibilityServiceInfo} 打出来，
+     * 直接排除「配置没生效」这一类误判。
+     */
+    private String configSnapshot() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return "serviceInfo=null";
+            StringBuilder sb = new StringBuilder();
+            sb.append("flags=0x").append(Integer.toHexString(info.flags));
+            sb.append(" eventTypes=0x").append(Integer.toHexString(info.eventTypes));
+            sb.append(" timeout=").append(info.notificationTimeout);
+            sb.append(" retrieveWindows=")
+                    .append((info.flags & android.accessibilityservice.AccessibilityServiceInfo
+                            .FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0);
+            sb.append(" includeNotImportant=")
+                    .append((info.flags & android.accessibilityservice.AccessibilityServiceInfo
+                            .FLAG_INCLUDE_NOT_IMPORTANT_VIEWS) != 0);
+            if (info.packageNames != null && info.packageNames.length > 0) {
+                sb.append(" packages=");
+                for (String n : info.packageNames) sb.append(n).append(',');
+            }
+            return sb.toString();
+        } catch (Exception exc) {
+            return "serviceInfo exc=" + exc.getClass().getSimpleName();
+        }
+    }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        ElectricReadDiagnostics.session(this, "service unbound");
+        return super.onUnbind(intent);
     }
 
     @Override
@@ -74,8 +114,9 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         // 关键：遍历【所有】窗口，而不只是 active window。
         // 钉钉的电费页是 H5，可能渲染在子窗口或独立 WebView 里，
         // 只用 getRootInActiveWindow() 会拿不到内容（这是上一版读不到数据的主因之一）。
-        List<AccessibilityNodeInfo> roots = collectRoots();
-        if (roots.isEmpty()) {
+        Roots roots = collectRoots();
+        ElectricReadDiagnostics.windows(this, roots.summaries, roots.viaWindows);
+        if (roots.nodes.isEmpty()) {
             ElectricReadDiagnostics.append(this, "NOROOT",
                     "getWindows 与 getRootInActiveWindow 都没拿到根节点");
             return;
@@ -83,13 +124,20 @@ public final class ElectricAccessibilityService extends AccessibilityService {
 
         try {
             List<String> texts = new ArrayList<>();
-            for (AccessibilityNodeInfo root : roots) {
-                collect(root, texts, 0);
+            int nodeCount = 0;
+            for (int i = 0; i < roots.nodes.size(); i++) {
+                AccessibilityNodeInfo root = roots.nodes.get(i);
+                int before = texts.size();
+                nodeCount += collect(root, texts, 0);
                 // 主动搜索：即便内容被折叠/未触发文本变化事件，也能按关键词捞出来
                 searchByKeyword(root, texts, "余额");
                 searchByKeyword(root, texts, "电量");
                 searchByKeyword(root, texts, "电费");
                 searchByKeyword(root, texts, "元");
+                ElectricReadDiagnostics.append(this, "ROOT",
+                        "i=" + i + " texts=" + (texts.size() - before)
+                                + " cls=" + safeText(root.getClassName())
+                                + " pkg=" + safeText(root.getPackageName()));
             }
 
             List<String> cleaned = ElectricScreenParser.clean(texts);
@@ -97,11 +145,15 @@ public final class ElectricAccessibilityService extends AccessibilityService {
 
             ElectricReadDiagnostics.event(this, type,
                     event.getClassName() == null ? "" : event.getClassName().toString(),
-                    texts.size(), cleaned.size());
-            ElectricReadDiagnostics.append(this, "WINDOWS", "roots=" + roots.size());
+                    nodeCount, cleaned.size());
             ElectricReadDiagnostics.snippets(this, cleaned);
 
-            if (!looksOk) return;
+            if (!looksOk) {
+                // 之前这里静默 return，导致「判定不通过」和「服务崩了」在日志上长得一样
+                ElectricReadDiagnostics.skipped(this, "不像电费页：有 " + cleaned.size() + " 条文本，未命中关键词+单位");
+                ElectricReadDiagnostics.outcome(this, false, null);
+                return;
+            }
 
             ElectricScreenParser.Result result = ElectricScreenParser.parse(cleaned);
             ElectricReadDiagnostics.outcome(this, true, result);
@@ -115,7 +167,7 @@ public final class ElectricAccessibilityService extends AccessibilityService {
             ElectricReadDiagnostics.append(this, "EXC",
                     exc.getClass().getSimpleName() + ": " + exc.getMessage());
         } finally {
-            for (AccessibilityNodeInfo root : roots) {
+            for (AccessibilityNodeInfo root : roots.nodes) {
                 try {
                     root.recycle();
                 } catch (Exception ignored) {
@@ -124,31 +176,62 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         }
     }
 
+    /** 一次抓取的根节点集合，附带逐窗口的现场描述。 */
+    private static final class Roots {
+        final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        final List<String> summaries = new ArrayList<>();
+        boolean viaWindows;
+    }
+
     /**
      * 收集所有可交互窗口的根节点。
      *
      * <p>依赖配置里的 {@code flagRetrieveInteractiveWindows}；没有那个 flag 时
      * {@code getWindows()} 会返回空，此时退回 {@code getRootInActiveWindow()}。
+     *
+     * <p>每个窗口都记一行（类型/层级/根节点包名与类名），因为「窗口在但里面是空的」
+     * 和「窗口根本不存在」是两种完全不同的故障，改法不同。
      */
-    private List<AccessibilityNodeInfo> collectRoots() {
-        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+    private Roots collectRoots() {
+        Roots out = new Roots();
         try {
             List<android.view.accessibility.AccessibilityWindowInfo> windows = getWindows();
             if (windows != null) {
-                for (android.view.accessibility.AccessibilityWindowInfo w : windows) {
+                for (int i = 0; i < windows.size(); i++) {
+                    android.view.accessibility.AccessibilityWindowInfo w = windows.get(i);
                     if (w == null) continue;
                     AccessibilityNodeInfo r = w.getRoot();
-                    if (r != null) roots.add(r);
+                    String head = "idx=" + i + " type=" + w.getType() + " layer=" + w.getLayer();
+                    if (r == null) {
+                        out.summaries.add(head + " root=null");
+                        continue;
+                    }
+                    out.nodes.add(r);
+                    out.summaries.add(head
+                            + " pkg=" + safeText(r.getPackageName())
+                            + " cls=" + safeText(r.getClassName())
+                            + " children=" + r.getChildCount());
                 }
             }
         } catch (Exception ignored) {
             // 部分 ROM 上 getWindows 可能受限
         }
-        if (roots.isEmpty()) {
-            AccessibilityNodeInfo r = getRootInActiveWindow();
-            if (r != null) roots.add(r);
+        if (!out.nodes.isEmpty()) {
+            out.viaWindows = true;
+            return out;
         }
-        return roots;
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null) {
+            out.nodes.add(r);
+            out.summaries.add("active pkg=" + safeText(r.getPackageName())
+                    + " cls=" + safeText(r.getClassName())
+                    + " children=" + r.getChildCount());
+        }
+        return out;
+    }
+
+    private static String safeText(CharSequence value) {
+        return value == null ? "null" : value.toString();
     }
 
     /**
@@ -212,9 +295,15 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         if (!list.contains(v)) list.add(v);
     }
 
-    /** 递归收集节点文本。设深度上限，避免极端页面导致递归过深。 */
-    private void collect(AccessibilityNodeInfo node, List<String> out, int depth) {
-        if (node == null || depth > 40) return;
+    /**
+     * 递归收集节点文本，返回遍历到的节点数。
+     *
+     * <p>返回节点数是为了把「一个节点都没有」（钉钉没暴露内容）和
+     * 「有节点但都没有文字」区分开——诊断表里这两行的处置完全不同。
+     */
+    private int collect(AccessibilityNodeInfo node, List<String> out, int depth) {
+        if (node == null || depth > 40) return 0;
+        int count = 1;
         CharSequence text = node.getText();
         if (text != null && text.length() > 0) {
             out.add(text.toString());
@@ -223,12 +312,12 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         if (desc != null && desc.length() > 0) {
             out.add(desc.toString());
         }
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
+        int childCount = node.getChildCount();
+        for (int i = 0; i < childCount; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try {
-                collect(child, out, depth + 1);
+                count += collect(child, out, depth + 1);
             } finally {
                 try {
                     child.recycle();
@@ -236,6 +325,7 @@ public final class ElectricAccessibilityService extends AccessibilityService {
                 }
             }
         }
+        return count;
     }
 
     @Override

@@ -35,6 +35,15 @@ final class ElectricReadDiagnostics {
     private static final int MAX_SNIPPETS = 40;
     /** 每条片段最多保留多少字符。 */
     private static final int MAX_SNIPPET_LEN = 60;
+    /**
+     * 文件体积上限（字节）。
+     *
+     * <p>WebView 在滚动时会持续抛 {@code TYPE_WINDOW_CONTENT_CHANGED}，
+     * 一次操作能写几百上千行。没有上限的话文件会长到几 MB，
+     * 用 {@code adb shell cat} 拉回来既不快也不好看，而且最早那几行
+     * （往往是「服务刚连上」的关键证据）会被埋掉。超限就轮转。
+     */
+    private static final long MAX_FILE_BYTES = 512 * 1024;
 
     private ElectricReadDiagnostics() {
     }
@@ -54,12 +63,27 @@ final class ElectricReadDiagnostics {
         }
     }
 
+    /**
+     * 记一条分隔线。
+     *
+     * <p>用来在文件里划出「本次会话」的起点，避免和上一次安装/启用留下的旧记录混在一起。
+     */
+    static void session(Context context, String detail) {
+        append(context, "====", detail);
+    }
+
     /** 追加一条诊断。 */
     static void append(Context context, String tag, String detail) {
         try {
             File f = file(context);
             File parent = f.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
+            if (f.length() > MAX_FILE_BYTES) {
+                // 轮转：留下旧的尾部意义不大，直接换新文件并标注断点
+                if (f.delete()) {
+                    append(context, "ROTATE", "上一份记录超过 " + MAX_FILE_BYTES + " 字节，已轮转");
+                }
+            }
             String time = new SimpleDateFormat("HH:mm:ss.SSS", Locale.CHINA)
                     .format(new Date());
             try (OutputStreamWriter writer = new OutputStreamWriter(
@@ -103,6 +127,25 @@ final class ElectricReadDiagnostics {
         }
     }
 
+    /**
+     * 记录窗口层信息。
+     *
+     * <p>「有根节点但一个字符串都没有」和「根节点都没有」是两种完全不同的故障，
+     * 靠这一行区分：前者说明窗口在、但钉钉没把 WebView 的 DOM 暴露给无障碍；
+     * 后者说明 {@code getWindows()} 本身没拿到东西（flag 或 ROM 限制）。
+     */
+    static void windows(Context context, List<String> summaries, boolean fromWindowsApi) {
+        append(context, "WINDOWS", "roots=" + (summaries == null ? 0 : summaries.size())
+                + " via=" + (fromWindowsApi ? "getWindows" : "getRootInActiveWindow"));
+        if (summaries == null) return;
+        for (String s : summaries) append(context, "W", s);
+    }
+
+    /** 记录一次「事件到了但没进解析」的原因，配合判断表使用。 */
+    static void skipped(Context context, String why) {
+        append(context, "SKIP", why == null ? "" : why);
+    }
+
     /** 记录判定与解析结果。 */
     static void outcome(Context context, boolean looksLikePage,
                         ElectricScreenParser.Result result) {
@@ -111,7 +154,8 @@ final class ElectricReadDiagnostics {
                 + " battery=" + result.battery
                 + " room=" + result.room);
         append(context, "OUTCOME",
-                "looksLikePage=" + looksLikePage + " " + r);
+                "looksLikePage=" + looksLikePage + " " + r
+                        + (result == null || !result.hasAnything() ? " (无可用数值)" : ""));
     }
 
     private static String safe(String value) {
