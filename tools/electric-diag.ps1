@@ -38,6 +38,10 @@ if ($Clear) {
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $local) | Out-Null
 $raw = & $adb @adbArgs exec-out cat $remote 2>$null
 if (-not $raw) {
+    # 个别 ROM 不给 shell 读 Android/data，退回以应用身份读（debug 包允许 run-as）
+    $raw = & $adb @adbArgs shell run-as cn.ztu.campus cat $remote 2>$null
+}
+if (-not $raw) {
     Write-Output "诊断文件不存在或为空：$remote"
     Write-Output "排查顺序：1) 装的是 debug 包？ 2) 无障碍里「昭院通 - 电费余额读取」确实开着？ 3) 钉钉里打开过电费页并停留 3 秒？"
     exit 2
