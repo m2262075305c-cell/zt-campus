@@ -22,6 +22,19 @@ SHA-256：`A6C301708B59A3A7CDA843CF02E7B3B0B44AFD96819F0A18890322E9868ABF28`。
 
 应用图标与其余界面均由本项目独立实现。
 
+## 折射玻璃视觉参考（liquid-glass-react）
+
+第四主题「折射玻璃」参考 `rdev/liquid-glass-react` 1.1.1 的清晰中心、边缘位移、
+色散、双层高光和按压弹性规则。原项目使用 React + SVG filter；昭院通使用 Android
+Canvas 独立实现几何边缘带与渐变高光，未引入 React、WebView 或原项目二进制资源。
+
+- 来源：<https://github.com/rdev/liquid-glass-react>
+- 许可证：MIT，Copyright 2025 MAX ROVENSKY
+- 完整许可证：`docs/licenses/liquid-glass-react-LICENSE.txt`
+
+原生端不声称支持 SVG `feDisplacementMap` 的逐像素等价效果；保留其视觉分层原则，
+同时避免实时背景截图与全屏像素处理造成的性能和发雾问题。
+
 ## 功能调研声明
 
 项目开发前参考了以下 GitHub 仓库的 README、公开功能说明与信息架构：

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- 电费调试代码保留在 Debug，正式版不暴露页面和系统无障碍入口。 -->
+        <activity
+            android:name=".ui.ElectricActivity"
+            tools:node="remove" />
+        <service
+            android:name=".electric.ElectricAccessibilityService"
+            tools:node="remove" />
+    </application>
+</manifest>

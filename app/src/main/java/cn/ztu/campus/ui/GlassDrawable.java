@@ -45,18 +45,21 @@ public class GlassDrawable extends Drawable {
     }
 
     public GlassDrawable(float radiusPx, float strokeDp) {
+        this(radiusPx, strokeDp, Ui.isDark(), Ui.THEME_SAKURA_GLASS.equals(Ui.theme()));
+    }
+
+    public GlassDrawable(float radiusPx, float strokeDp, boolean dark, boolean sakura) {
         this.radius = radiusPx;
         // strokeDp 在构造时是像素值（调用方已 dp 转换）
         this.strokeWidth = Math.max(1f, strokeDp);
         fillPaint.setStyle(Paint.Style.FILL);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(strokeWidth);
-        boolean dark = Ui.isDark();
-        surface = dark ? Ui.withAlpha(Ui.SURFACE, 220) : 0xB8FFFFFF;
+        surface = dark ? Ui.withAlpha(Ui.SURFACE, 220) : sakura ? 0xB8FFFAFC : 0xB8FFFFFF;
         borderHi = dark ? 0x70D8F3FF : 0xA0FFFFFF;
-        borderLo = dark ? 0x50000000 : 0x40416B9A;
-        innerHighlight = dark ? 0x50D8F3FF : 0x70FFFFFF;
-        outerShadow = dark ? 0x70000000 : 0x38466F9D;
+        borderLo = dark ? 0x50000000 : sakura ? 0x48B66583 : 0x40416B9A;
+        innerHighlight = dark ? 0x50D8F3FF : sakura ? 0x78FFF4F8 : 0x70FFFFFF;
+        outerShadow = dark ? 0x70000000 : sakura ? 0x40B86E88 : 0x38466F9D;
     }
 
     @Override

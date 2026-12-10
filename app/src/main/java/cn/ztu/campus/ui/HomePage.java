@@ -1,7 +1,6 @@
 package cn.ztu.campus.ui;
 
 import android.app.AlertDialog;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -159,14 +158,14 @@ public class HomePage implements Page {
                 new int[]{0, 1, 2, 4}, new Runnable[]{
                 () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
                 this::openHotWater}));
-        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "雨课堂", "班级通讯录"},
+        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学业概况", "班级通讯录"},
                 new int[]{cn.ztu.campus.R.drawable.ic_home_classroom,
                         cn.ztu.campus.R.drawable.ic_home_evaluation,
-                        cn.ztu.campus.R.drawable.ic_home_yuketang,
+                        cn.ztu.campus.R.drawable.ic_nav_grades,
                         cn.ztu.campus.R.drawable.ic_home_contacts},
                 new int[]{1, 3, 5, 2}, new Runnable[]{
                 () -> openJwxtNative("N2155"), () -> openJwxtNative("N401605"),
-                this::openYuketang, this::openContacts}));
+                this::openAcademic, this::openContacts}));
         LinearLayout.LayoutParams serviceLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         serviceLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 4));
@@ -294,11 +293,8 @@ public class HomePage implements Page {
     private View buildHeader() {
         LinearLayout header = Ui.linear(activity, true);
         header.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 8), Ui.dp(activity, 18), Ui.dp(activity, 36));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, Ui.dp(activity, 26), Ui.dp(activity, 26),
-                Ui.dp(activity, 26), Ui.dp(activity, 26)});
-        header.setBackground(bg);
+        header.setBackground(Ui.brandBackground(activity,
+                new float[]{0, 0, 0, 0, 26, 26, 26, 26}));
 
         if (Ui.dynamicIslandEnabled) {
             boolean online = cn.ztu.campus.net.JwxtClient.hasSession();
@@ -317,10 +313,11 @@ public class HomePage implements Page {
 
         LinearLayout brand = Ui.linear(activity, false);
         brand.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo = Ui.bold(activity, "昭", 18, Ui.PRIMARY);
+        TextView logo = Ui.bold(activity, "昭", 18, Ui.accentOnLight());
         logo.setGravity(Gravity.CENTER);
         logo.setContentDescription("昭院通");
         logo.setBackground(Ui.round(activity, Ui.WHITE, 12));
+        installHiddenYuketang(logo);
         brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(activity, 38), Ui.dp(activity, 38)));
         Identity.Profile profile = Identity.of(activity);
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
@@ -526,6 +523,35 @@ public class HomePage implements Page {
 
     private void openYuketang() {
         activity.startActivity(new android.content.Intent(activity, YuketangActivity.class));
+    }
+
+    /** 雨课堂隐藏入口：按住首页“昭”字满 5 秒，中途抬起或取消均不触发。 */
+    private void installHiddenYuketang(TextView logo) {
+        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable[] pending = new Runnable[1];
+        logo.setOnClickListener(v -> { });
+        logo.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                pending[0] = () -> {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    openYuketang();
+                };
+                v.setPressed(true);
+                handler.postDelayed(pending[0], 5000L);
+            } else if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                if (pending[0] != null) handler.removeCallbacks(pending[0]);
+                pending[0] = null;
+                v.setPressed(false);
+                if (action == android.view.MotionEvent.ACTION_UP) v.performClick();
+            }
+            return true;
+        });
+    }
+
+    private void openAcademic() {
+        activity.startActivity(new android.content.Intent(activity, JwxtAcademicActivity.class));
     }
 
     private void openJwxtNative(String code) {

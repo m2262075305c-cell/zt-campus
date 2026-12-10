@@ -10,8 +10,8 @@ android {
         applicationId 'cn.ztu.campus'
         minSdk 26
         targetSdk 35
-        versionCode 63
-        versionName '1.9.32'
+        versionCode 69
+        versionName '1.9.38'
         // 更新检查默认使用本项目公开仓库；命令行 -PupdateOwner=xxx 或 local.properties 可覆盖。
         // 不要再默认成占位符，否则更新检查会被禁用，R8 还会删掉整个更新模块。
         // local.properties 已在 .gitignore，适合 fork 后覆盖自己的坐标。
@@ -60,6 +60,7 @@ android {
             // 有密钥就用（保证 debug/release 可互相覆盖安装），没有就退回默认 debug 证书。
             if (signingConfigs.release.storeFile != null) signingConfig signingConfigs.release
             applicationIdSuffix ''
+            buildConfigField 'boolean', 'FEATURE_ELECTRIC', 'true'
         }
         release {
             if (signingConfigs.release.storeFile != null) signingConfig signingConfigs.release
@@ -67,6 +68,8 @@ android {
             // 1.9.6 加固：原来 ui 包的 keep 规则保住了全部类名，混淆形同虚设，已收紧。
             minifyEnabled true
             shrinkResources true
+            // 电费仍在 Debug 中调试；正式版不显示入口，也不合并页面和无障碍服务。
+            buildConfigField 'boolean', 'FEATURE_ELECTRIC', 'false'
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // 用 full mode 做优化（AGP 8 默认已是 full，这里显式写出，避免以后被改回 compat）。
             // full mode 会做类内联/方法重写，混淆后反编译更难还原调用关系。

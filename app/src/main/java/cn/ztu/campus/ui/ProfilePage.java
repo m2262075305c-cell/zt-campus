@@ -2,7 +2,6 @@ package cn.ztu.campus.ui;
 
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -128,14 +127,11 @@ public class ProfilePage implements Page {
     private View profileCard() {
         LinearLayout card = Ui.linear(activity, true);
         card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 18));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
-        bg.setCornerRadius(Ui.dp(activity, 20));
-        card.setBackground(bg);
+        card.setBackground(Ui.brandBackground(activity, 20));
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
         Identity.Profile profile = Identity.of(activity);
-        TextView avatar = Ui.bold(activity, Identity.initial(activity), 25, Ui.PRIMARY);
+        TextView avatar = Ui.bold(activity, Identity.initial(activity), 25, Ui.accentOnLight());
         avatar.setGravity(Gravity.CENTER);
         avatar.setBackground(Ui.round(activity, Ui.WHITE, 40));
         row.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(activity, 68), Ui.dp(activity, 68)));
@@ -245,12 +241,8 @@ public class ProfilePage implements Page {
         if (selected) card.setBackground(Ui.round(activity, Ui.SURFACE, 16, Ui.PRIMARY, 2));
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int[] colors = Ui.previewColors(id);
-        GradientDrawable preview = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{colors[0], colors[1], colors[2]});
-        preview.setCornerRadius(Ui.dp(activity, 14));
         View swatch = new View(activity);
-        swatch.setBackground(preview);
+        swatch.setBackground(Ui.previewBackground(activity, id));
         row.addView(swatch, new LinearLayout.LayoutParams(Ui.dp(activity, 72), Ui.dp(activity, 52)));
         LinearLayout labels = Ui.linear(activity, true);
         labels.setPadding(Ui.dp(activity, 14), 0, 0, 0);

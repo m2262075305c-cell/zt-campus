@@ -1,7 +1,6 @@
 package cn.ztu.campus.ui;
 
 import android.app.AlertDialog;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -392,10 +391,7 @@ public class GradesPage implements Page {
         boolean hasRecords = cn.ztu.campus.data.GradeSummaryPolicy.hasRecords(total);
         LinearLayout card = Ui.linear(activity, true);
         card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 18), Ui.dp(activity, 20), Ui.dp(activity, 18));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
-        bg.setCornerRadius(Ui.dp(activity, 20));
-        card.setBackground(bg);
+        card.setBackground(Ui.brandBackground(activity, 20));
         card.addView(Ui.text(activity, cn.ztu.campus.data.GradeSummaryPolicy.title(hasRecords),
                 13, Ui.withAlpha(Ui.WHITE, 200)));
         // 没有记录时整行指标不渲染：显示 0.0 会被读成「考了 0 分」，那是编造数据。

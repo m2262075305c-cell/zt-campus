@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 
 import cn.ztu.campus.MainActivity;
+import cn.ztu.campus.BuildConfig;
 import cn.ztu.campus.data.JwxtFeatures;
 
 /** 全部校园服务：分类、搜索和统一跳转，避免功能埋在一屏长列表里。 */
@@ -84,14 +85,16 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("学习", "成绩查询", "按学期查看成绩、GPA 与分布", "↗", "tab_grades", "成绩 分数 绩点"));
         services.add(new Service("学习", "考试安排", "考试时间、地点与本地提醒", "◷", "tab_exam", "考试 考场 提醒"));
         services.add(new Service("学习", "学业概况", "GPA、课程修读门数与学分统计", "学", "academic", "学业 学分 GPA"));
-        services.add(new Service("学习", "雨课堂", "扫码登录、查看在上的课与课堂发题提醒", "雨", "yuketang", "雨课堂 签到 在上的课 课堂 发题"));
         for (JwxtFeatures.Feature feature : JwxtFeatures.all()) {
             services.add(new Service("教务服务", feature.title, feature.summary,
                     glyph(feature.code), "jwxt:" + feature.code,
                     feature.title + " " + feature.summary + " 教务"));
         }
         services.add(new Service("生活服务", "热水", "余额查询、设备绑定与开关热水", "水", "hotwater", "热水 趣智 余额 设备"));
-        services.add(new Service("生活服务", "电费", "查看宿舍电费余额与充值记录", "电", "electric", "电费 电表 余额 充值 宿舍"));
+        if (BuildConfig.FEATURE_ELECTRIC) {
+            services.add(new Service("生活服务", "电费", "查看宿舍电费余额与充值记录",
+                    "电", "electric", "电费 电表 余额 充值 宿舍"));
+        }
         services.add(new Service("生活服务", "班级通讯录", "本班同学名单与联系方式", "讯", "contacts", "通讯录 班级 同学 电话"));
         services.add(new Service("生活服务", "任课教师", "本学期任课教师与联系方式", "师", "teachers", "教师 老师 电话"));
         services.add(new Service("账号与数据", "统一身份认证登录教务", "登录后同步真实课表、成绩与考试", "登", "cas", "登录 教务 认证 同步"));
@@ -184,9 +187,7 @@ public final class CampusServicesActivity extends Activity {
             startActivity(new Intent(this, JwxtAcademicActivity.class));
         } else if ("hotwater".equals(action)) {
             startActivity(new Intent(this, HotWaterActivity.class));
-        } else if ("yuketang".equals(action)) {
-            startActivity(new Intent(this, YuketangActivity.class));
-        } else if ("electric".equals(action)) {
+        } else if (BuildConfig.FEATURE_ELECTRIC && "electric".equals(action)) {
             startActivity(new Intent(this, ElectricActivity.class));
         } else if ("contacts".equals(action)) {
             startActivity(new Intent(this, ContactsActivity.class));

@@ -3,7 +3,6 @@ package cn.ztu.campus.ui;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -249,10 +248,7 @@ public class ExamPage implements Page {
     private View nextExam(Models.Exam exam) {
         LinearLayout card = Ui.linear(activity, true);
         card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.PRIMARY_DARK, Ui.PRIMARY, Ui.GRADIENT_END});
-        bg.setCornerRadius(Ui.dp(activity, 20));
-        card.setBackground(bg);
+        card.setBackground(Ui.brandBackground(activity, 20));
         card.addView(Ui.text(activity, "距离下一场考试", 13, Ui.withAlpha(Ui.WHITE, 200)));
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);

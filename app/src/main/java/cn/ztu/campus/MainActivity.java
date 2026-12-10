@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 配色固定浅色（玻璃质感需要浅底透光），构建视图前统一走一次入口。
+        // 构建视图前统一恢复主题；五套主题共用同一套语义色和原生控件。
         Ui.init(this);
         applySystemBars();
         initializing = true;

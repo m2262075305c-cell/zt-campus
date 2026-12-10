@@ -152,7 +152,7 @@ public class HotWaterActivity extends Activity {
         int cardPadding = Ui.dp(this, compact ? 14 : 18);
         balanceCard.setPadding(cardPadding, cardPadding, cardPadding, cardPadding);
         if (Ui.glassEnabled) {
-            balanceCard.setBackground(new GlassDrawable(Ui.dp(this, 24), Ui.dp(this, 1)));
+            balanceCard.setBackground(Ui.glassSurface(this, 24, 1));
         }
 
         LinearLayout top = Ui.linear(this, false);

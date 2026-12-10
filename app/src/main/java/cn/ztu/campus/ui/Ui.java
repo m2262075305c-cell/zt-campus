@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.LinearGradient;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -24,7 +25,7 @@ import android.widget.TextView;
 /**
  * 轻量 UI 工具：统一间距、字体、卡片与配色，不依赖第三方控件库。
  *
- * 三套可持久化主题共用这里的语义色。页面只引用 PRIMARY / TEXT / SURFACE 等
+ * 七套可持久化主题共用这里的语义色。页面只引用 PRIMARY / TEXT / SURFACE 等
  * 语义值，切换主题后重建视图即可，不需要每个页面各写一套颜色。
  */
 public final class Ui {
@@ -33,14 +34,26 @@ public final class Ui {
     public static final String THEME_GLASS = "glass";
     public static final String THEME_LIGHT = "light";
     public static final String THEME_DARK = "dark";
+    public static final String THEME_REFRACTION = "refraction";
+    public static final String THEME_GOLD = "gold";
+    public static final String THEME_OBSIDIAN_GOLD = "obsidian_gold";
+    // 存储键沿用 pink_glass，保证上一版少女粉用户升级后仍停留在这套主题。
+    public static final String THEME_SAKURA_GLASS = "pink_glass";
     public static final String THEME_PREF = "interface_theme";
     public static final String ISLAND_PREF = "dynamic_island_enabled";
-    private static final String[] THEME_IDS = {THEME_GLASS, THEME_LIGHT, THEME_DARK};
-    private static final String[] THEME_NAMES = {"液态玻璃", "清爽浅色", "静谧深色"};
+    private static final String[] THEME_IDS = {
+            THEME_GLASS, THEME_LIGHT, THEME_DARK, THEME_REFRACTION, THEME_GOLD,
+            THEME_OBSIDIAN_GOLD, THEME_SAKURA_GLASS};
+    private static final String[] THEME_NAMES = {
+            "液态玻璃", "清爽浅色", "静谧深色", "折射玻璃", "尊贵金", "星曜暗金", "樱花粉"};
     private static final String[] THEME_DESCRIPTIONS = {
             "柔光背景、半透明卡片与细腻高光描边",
             "纯白卡片、清晰边界，适合长时间阅读",
-            "低亮度墨青背景，夜间查看更舒适"
+            "低亮度墨青背景，夜间查看更舒适",
+            "深色环境、边缘折射、轻色散与按压回弹",
+            "深棕金渐变、香槟金描边与柔和暖光",
+            "星曜石黑底、低饱和暗金与细碎星光",
+            "樱花瓣、奶白液态玻璃与圆润高光"
     };
 
     public static int PRIMARY = Color.rgb(21, 107, 120);
@@ -134,7 +147,10 @@ public final class Ui {
         return THEME_DESCRIPTIONS[themeIndex(id)];
     }
 
-    public static boolean isDark() { return THEME_DARK.equals(currentTheme); }
+    public static boolean isDark() {
+        return THEME_DARK.equals(currentTheme) || THEME_REFRACTION.equals(currentTheme)
+                || THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme);
+    }
 
     /** 主题选择器的小色板，不修改当前主题。 */
     public static int[] previewColors(String id) {
@@ -147,8 +163,57 @@ public final class Ui {
             return new int[]{Color.rgb(245, 247, 250), Color.WHITE,
                     Color.rgb(21, 107, 120), Color.rgb(24, 36, 43)};
         }
+        if (THEME_REFRACTION.equals(theme)) {
+            return new int[]{Color.rgb(13, 17, 23), Color.rgb(22, 27, 34),
+                    Color.rgb(31, 111, 235), Color.rgb(240, 246, 252)};
+        }
+        if (THEME_GOLD.equals(theme)) {
+            return new int[]{Color.rgb(53, 36, 14), Color.rgb(100, 70, 29),
+                    Color.rgb(212, 175, 55), Color.rgb(247, 241, 227)};
+        }
+        if (THEME_OBSIDIAN_GOLD.equals(theme)) {
+            return new int[]{Color.rgb(7, 8, 7), Color.rgb(27, 25, 18),
+                    Color.rgb(169, 133, 63), Color.rgb(237, 230, 214)};
+        }
+        if (THEME_SAKURA_GLASS.equals(theme)) {
+            return new int[]{Color.rgb(247, 201, 216), Color.rgb(255, 242, 246),
+                    Color.rgb(196, 104, 135), Color.rgb(81, 48, 61)};
+        }
         return new int[]{Color.rgb(211, 230, 252), Color.rgb(240, 231, 252),
                 Color.rgb(21, 107, 120), Color.WHITE};
+    }
+
+    /** 特殊玻璃主题的色板上叠一块真实材质预览，避免只展示三色渐变。 */
+    public static Drawable previewBackground(Context context, String id) {
+        int[] colors = previewColors(id);
+        String theme = normalizeTheme(id);
+        Drawable base;
+        if (THEME_SAKURA_GLASS.equals(theme)) {
+            base = new SakuraBackgroundDrawable(dp(context, 14));
+        } else {
+            GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{colors[0], colors[1], colors[2]});
+            gradient.setCornerRadius(dp(context, 14));
+            base = gradient;
+        }
+        if (!THEME_REFRACTION.equals(theme) && !THEME_GOLD.equals(theme)
+                && !THEME_OBSIDIAN_GOLD.equals(theme) && !THEME_SAKURA_GLASS.equals(theme)) {
+            return base;
+        }
+        Drawable material;
+        if (THEME_GOLD.equals(theme) || THEME_OBSIDIAN_GOLD.equals(theme)) {
+            material = new GoldGlassDrawable(dp(context, 12), dp(context, 1),
+                    THEME_OBSIDIAN_GOLD.equals(theme));
+        } else if (THEME_SAKURA_GLASS.equals(theme)) {
+            material = new GlassDrawable(dp(context, 12), dp(context, 1), false, true);
+        } else {
+            material = new RefractionGlassDrawable(dp(context, 12), dp(context, 1));
+        }
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{
+                base, material});
+        int inset = dp(context, 3);
+        layers.setLayerInset(1, inset, inset, inset, inset);
+        return layers;
     }
 
     private static int themeIndex(String id) {
@@ -163,8 +228,10 @@ public final class Ui {
     }
 
     private static void applyPalette() {
-        glassEnabled = THEME_GLASS.equals(currentTheme);
-        if (isDark()) {
+        glassEnabled = THEME_GLASS.equals(currentTheme) || THEME_REFRACTION.equals(currentTheme)
+                || THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)
+                || THEME_SAKURA_GLASS.equals(currentTheme);
+        if (THEME_DARK.equals(currentTheme)) {
             PRIMARY = Color.rgb(45, 157, 151);
             PRIMARY_DARK = Color.rgb(7, 25, 34);
             ACCENT = Color.rgb(244, 177, 109);
@@ -185,6 +252,99 @@ public final class Ui {
                     0xFF35294B, 0xFF193D31, 0xFF482B34};
             COURSE_FG = new int[]{0xFF75D8DA, 0xFFAEBFFF, 0xFFFFC47D,
                     0xFFD0B5FF, 0xFF8ADFAE, 0xFFFFA7B8};
+            return;
+        }
+        if (THEME_REFRACTION.equals(currentTheme)) {
+            // 参考项目演示与 GitHub Dark：黑灰底、近白字、GitHub 蓝主操作。
+            PRIMARY = Color.rgb(68, 147, 248);       // #4493F8
+            PRIMARY_DARK = Color.rgb(13, 17, 23);   // #0D1117
+            ACCENT = Color.rgb(210, 153, 34);       // #D29922
+            BG = Color.rgb(13, 17, 23);             // #0D1117
+            TEXT = Color.rgb(240, 246, 252);        // #F0F6FC
+            MUTED = Color.rgb(145, 152, 161);       // #9198A1
+            BORDER = Color.rgb(61, 68, 77);         // #3D444D
+            SURFACE = Color.rgb(22, 27, 34);        // #161B22
+            GREEN = Color.rgb(63, 185, 80);         // #3FB950
+            RED = Color.rgb(248, 81, 73);           // #F85149
+            BLUE = Color.rgb(88, 166, 255);         // #58A6FF
+            SHEET = Color.rgb(13, 17, 23);
+            GRADIENT_END = Color.rgb(31, 111, 235); // #1F6FEB
+            backgroundTop = Color.rgb(5, 7, 10);
+            backgroundMid = Color.rgb(13, 17, 23);
+            backgroundBottom = Color.rgb(10, 14, 20);
+            COURSE_BG = new int[]{0xFF12263A, 0xFF17233B, 0xFF342817,
+                    0xFF2B2039, 0xFF132A22, 0xFF351D25};
+            COURSE_FG = new int[]{0xFF79C0FF, 0xFFA5B8FF, 0xFFE3B341,
+                    0xFFD2A8FF, 0xFF7EE2B8, 0xFFFFA198};
+            return;
+        }
+        if (THEME_GOLD.equals(currentTheme)) {
+            PRIMARY = Color.rgb(212, 175, 55);       // 香槟金 #D4AF37
+            PRIMARY_DARK = Color.rgb(58, 40, 12);
+            ACCENT = Color.rgb(247, 231, 178);
+            BG = Color.rgb(36, 26, 12);
+            TEXT = Color.rgb(247, 241, 227);
+            MUTED = Color.rgb(210, 195, 161);
+            BORDER = Color.rgb(145, 110, 51);
+            SURFACE = Color.rgb(58, 43, 20);
+            GREEN = Color.rgb(143, 190, 137);
+            RED = Color.rgb(235, 128, 112);
+            BLUE = Color.rgb(176, 165, 190);
+            SHEET = Color.rgb(42, 30, 14);
+            GRADIENT_END = Color.rgb(195, 154, 69);
+            backgroundTop = Color.rgb(53, 36, 14);
+            backgroundMid = Color.rgb(33, 23, 11);
+            backgroundBottom = Color.rgb(73, 49, 19);
+            COURSE_BG = new int[]{0xFF5A4019, 0xFF403727, 0xFF64481C,
+                    0xFF493328, 0xFF34402A, 0xFF513126};
+            COURSE_FG = new int[]{0xFFF0D48A, 0xFFCAC5E5, 0xFFE8BE73,
+                    0xFFDABDD9, 0xFFB5D4B0, 0xFFE3B0A8};
+            return;
+        }
+        if (THEME_OBSIDIAN_GOLD.equals(currentTheme)) {
+            PRIMARY = Color.rgb(169, 133, 63);       // 低饱和暗金 #A9853F
+            PRIMARY_DARK = Color.rgb(21, 19, 13);
+            ACCENT = Color.rgb(216, 192, 138);
+            BG = Color.rgb(8, 9, 8);
+            TEXT = Color.rgb(237, 230, 214);
+            MUTED = Color.rgb(168, 158, 140);
+            BORDER = Color.rgb(110, 89, 50);
+            SURFACE = Color.rgb(23, 22, 17);
+            GREEN = Color.rgb(128, 171, 127);
+            RED = Color.rgb(220, 123, 107);
+            BLUE = Color.rgb(157, 157, 174);
+            SHEET = Color.rgb(13, 14, 12);
+            GRADIENT_END = Color.rgb(139, 107, 50);
+            backgroundTop = Color.rgb(7, 8, 7);
+            backgroundMid = Color.rgb(18, 17, 13);
+            backgroundBottom = Color.rgb(8, 9, 8);
+            COURSE_BG = new int[]{0xFF2D2516, 0xFF22221E, 0xFF352B18,
+                    0xFF28221D, 0xFF1D2920, 0xFF2E211E};
+            COURSE_FG = new int[]{0xFFD8C08A, 0xFFC4BBA6, 0xFFD0B274,
+                    0xFFC6B39A, 0xFFA8C1A0, 0xFFD0AAA0};
+            return;
+        }
+        if (THEME_SAKURA_GLASS.equals(currentTheme)) {
+            PRIMARY = Color.rgb(184, 87, 122);
+            PRIMARY_DARK = Color.rgb(135, 61, 89);
+            ACCENT = Color.rgb(196, 116, 104);
+            BG = Color.rgb(255, 247, 249);
+            TEXT = Color.rgb(81, 48, 61);
+            MUTED = Color.rgb(150, 113, 128);
+            BORDER = Color.rgb(237, 191, 208);
+            SURFACE = Color.rgb(255, 250, 252);
+            GREEN = Color.rgb(62, 130, 109);
+            RED = Color.rgb(196, 84, 100);
+            BLUE = Color.rgb(143, 102, 132);
+            SHEET = Color.rgb(247, 227, 234);
+            GRADIENT_END = Color.rgb(192, 104, 135);
+            backgroundTop = Color.rgb(249, 213, 225);
+            backgroundMid = Color.rgb(251, 229, 236);
+            backgroundBottom = Color.rgb(255, 247, 249);
+            COURSE_BG = new int[]{0xFFF8D8E4, 0xFFFBE3EC, 0xFFF3E1F0,
+                    0xFFFCE7DE, 0xFFE9F1EB, 0xFFF9DFE7};
+            COURSE_FG = new int[]{0xFFA34366, 0xFFAB5272, 0xFF815A85,
+                    0xFF9A5B4B, 0xFF396B5B, 0xFF9C4963};
             return;
         }
         PRIMARY = Color.rgb(21, 107, 120);
@@ -211,6 +371,14 @@ public final class Ui {
 
     /** 玻璃主题使用柔和的蓝紫环境光，浅色/深色仍保持克制的背景层次。 */
     public static Drawable pageBackground() {
+        if (THEME_OBSIDIAN_GOLD.equals(currentTheme)) return new ObsidianGoldBackgroundDrawable();
+        if (THEME_GOLD.equals(currentTheme)) return new GoldBackgroundDrawable();
+        if (THEME_REFRACTION.equals(currentTheme)) {
+            return new RefractionBackgroundDrawable(backgroundTop, backgroundMid, backgroundBottom);
+        }
+        if (THEME_SAKURA_GLASS.equals(currentTheme)) {
+            return new SakuraBackgroundDrawable();
+        }
         return new AmbientBackgroundDrawable(backgroundTop, backgroundMid, backgroundBottom,
                 withAlpha(PRIMARY, glassEnabled ? 28 : 15),
                 withAlpha(isDark() ? BLUE : Color.rgb(151, 125, 211), glassEnabled ? 25 : 10));
@@ -228,7 +396,47 @@ public final class Ui {
 
     /** 输入框提示色。 */
     public static int hint() {
+        if (THEME_SAKURA_GLASS.equals(currentTheme)) return Color.rgb(176, 132, 149);
+        if (THEME_OBSIDIAN_GOLD.equals(currentTheme)) return Color.rgb(133, 124, 105);
+        if (THEME_GOLD.equals(currentTheme)) return Color.rgb(156, 143, 117);
         return isDark() ? Color.rgb(124, 148, 159) : Color.rgb(155, 168, 175);
+    }
+
+    /** 四处品牌头共用渐变；金主题降低背景亮度，保证暖白文字可读。 */
+    public static int[] brandGradient() {
+        if (THEME_OBSIDIAN_GOLD.equals(currentTheme)) {
+            return new int[]{Color.rgb(21, 19, 13), Color.rgb(75, 59, 29),
+                    Color.rgb(139, 107, 50)};
+        }
+        if (THEME_GOLD.equals(currentTheme)) {
+            return new int[]{Color.rgb(58, 40, 12), Color.rgb(139, 99, 34),
+                    Color.rgb(195, 154, 69)};
+        }
+        return new int[]{PRIMARY_DARK, PRIMARY, GRADIENT_END};
+    }
+
+    public static Drawable brandBackground(Context context, float radiusDp) {
+        return brandBackground(context, new float[]{radiusDp, radiusDp, radiusDp, radiusDp,
+                radiusDp, radiusDp, radiusDp, radiusDp});
+    }
+
+    /** 品牌头共用材质；樱花粉增加低对比花瓣，其余主题保持原渐变。 */
+    public static Drawable brandBackground(Context context, float[] radiiDp) {
+        float[] radii = new float[radiiDp.length];
+        for (int i = 0; i < radiiDp.length; i++) radii[i] = dp(context, radiiDp[i]);
+        if (THEME_SAKURA_GLASS.equals(currentTheme)) {
+            return new SakuraBackgroundDrawable(true, radii);
+        }
+        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                brandGradient());
+        background.setCornerRadii(radii);
+        return background;
+    }
+
+    /** 白色头像/标志底上的品牌文字。亮金在白色上对比不足，改用深金。 */
+    public static int accentOnLight() {
+        return THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)
+                ? Color.rgb(112, 80, 27) : PRIMARY;
     }
 
     public static int dp(Context c, float value) {
@@ -325,13 +533,18 @@ public final class Ui {
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setPadding(dp(c, 12), 0, dp(c, 12), 0);
-        input.setBackground(round(c, SURFACE, 10, BORDER, 1));
+        input.setBackground(round(c, SURFACE, THEME_SAKURA_GLASS.equals(currentTheme) ? 14 : 10,
+                BORDER, 1));
         input.setMinHeight(dp(c, 46));
         return input;
     }
 
     /** 卡片：玻璃开关打开时用液态玻璃样式，否则纯白卡。 */
     public static LinearLayout card(Context c) {
+        if (THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)) {
+            return goldCard(c);
+        }
+        if (THEME_REFRACTION.equals(currentTheme)) return refractionCard(c);
         if (glassEnabled) return glassCard(c);
         LinearLayout card = linear(c, true);
         card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
@@ -347,14 +560,41 @@ public final class Ui {
     public static LinearLayout glassCard(Context c) {
         LinearLayout card = linear(c, true);
         card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
-        card.setBackground(new GlassDrawable(dp(c, 16), dp(c, 1)));
+        card.setBackground(new GlassDrawable(dp(c, THEME_SAKURA_GLASS.equals(currentTheme) ? 22 : 16),
+                dp(c, 1)));
         // 玻璃本身有外阴影语义（下边缘暗弧线），不再叠系统 elevation。
         return card;
     }
 
+    private static LinearLayout refractionCard(Context c) {
+        LinearLayout card = linear(c, true);
+        card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
+        card.setBackground(glassSurface(c, 20, 1));
+        return card;
+    }
+
+    private static LinearLayout goldCard(Context c) {
+        LinearLayout card = linear(c, true);
+        card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
+        card.setBackground(glassSurface(c, 20, 1));
+        return card;
+    }
+
+    /** 所有玻璃面共用同一材质；特殊页面不要自行退回旧 GlassDrawable。 */
+    public static Drawable glassSurface(Context c, float radiusDp, float strokeDp) {
+        if (THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)) {
+            return new GoldGlassDrawable(dp(c, radiusDp), dp(c, strokeDp),
+                    THEME_OBSIDIAN_GOLD.equals(currentTheme));
+        }
+        if (THEME_REFRACTION.equals(currentTheme)) {
+            return new RefractionGlassDrawable(dp(c, radiusDp), dp(c, strokeDp));
+        }
+        return new GlassDrawable(dp(c, radiusDp), dp(c, strokeDp));
+    }
+
     /** 底部导航与卡片使用同一种材质，避免玻璃页面底部突然出现一块纯白。 */
     public static Drawable navigationBackground(Context c) {
-        if (glassEnabled) return new GlassDrawable(dp(c, 22), dp(c, 1));
+        if (glassEnabled) return glassSurface(c, THEME_SAKURA_GLASS.equals(currentTheme) ? 26 : 22, 1);
         return round(c, SURFACE, 0);
     }
 
@@ -383,13 +623,16 @@ public final class Ui {
     }
 
     public static TextView button(Context c, String value) {
-        TextView tv = bold(c, value, 14, Color.WHITE);
+        TextView tv = bold(c, value, 14,
+                THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)
+                        ? Color.rgb(32, 24, 10) : Color.WHITE);
         tv.setGravity(Gravity.CENTER);
         tv.setMinHeight(dp(c, 48));
         tv.setMinWidth(dp(c, 48));
         tv.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
-        tv.setBackground(round(c, PRIMARY, 12));
+        tv.setBackground(round(c, PRIMARY, THEME_SAKURA_GLASS.equals(currentTheme) ? 16 : 12));
         tv.setClickable(true);
+        addElasticPress(tv);
         return tv;
     }
 
@@ -399,8 +642,10 @@ public final class Ui {
         tv.setMinHeight(dp(c, 48));
         tv.setMinWidth(dp(c, 48));
         tv.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8));
-        tv.setBackground(round(c, SURFACE, 12, BORDER, 1));
+        tv.setBackground(round(c, SURFACE, THEME_SAKURA_GLASS.equals(currentTheme) ? 16 : 12,
+                BORDER, 1));
         tv.setClickable(true);
+        addElasticPress(tv);
         return tv;
     }
 
@@ -482,6 +727,33 @@ public final class Ui {
         view.setForeground(view.getContext().getDrawable(out.resourceId));
         view.setClickable(true);
         view.setMinimumHeight(dp(view.getContext(), 48));
+        addElasticPress(view);
+    }
+
+    /** 折射玻璃与樱花粉启用按压回弹；onTouch 返回 false，不接管原点击逻辑。 */
+    private static void addElasticPress(View view) {
+        view.setOnTouchListener((v, event) -> {
+            if (!THEME_REFRACTION.equals(currentTheme) && !THEME_SAKURA_GLASS.equals(currentTheme)) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    if (v.isEnabled()) v.animate()
+                            .scaleX(LiquidGlassPhysics.pressScale(true))
+                            .scaleY(LiquidGlassPhysics.pressScale(true))
+                            .setDuration(110L).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(LiquidGlassPhysics.pressScale(false))
+                            .scaleY(LiquidGlassPhysics.pressScale(false))
+                            .setDuration(180L).start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
     }
 
     public static int courseBg(int index) {
