@@ -71,16 +71,30 @@ public final class ElectricAccessibilityService extends AccessibilityService {
         }
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
+        if (root == null) {
+            ElectricReadDiagnostics.append(this, "NOROOT",
+                    "getRootInActiveWindow 返回 null");
+            return;
+        }
 
         try {
             List<String> texts = new ArrayList<>();
             collect(root, texts, 0);
 
             List<String> cleaned = ElectricScreenParser.clean(texts);
-            if (!ElectricScreenParser.looksLikeElectricPage(cleaned)) return;
+            boolean looksOk = ElectricScreenParser.looksLikeElectricPage(cleaned);
+
+            // 落诊断：每次事件都记，用来判断「文字到底有没有暴露」
+            ElectricReadDiagnostics.event(this, type,
+                    event.getClassName() == null ? "" : event.getClassName().toString(),
+                    texts.size(), cleaned.size());
+            ElectricReadDiagnostics.snippets(this, cleaned);
+
+            // 只有「像电费页」才记完整判定，避免刷屏
+            if (!looksOk) return;
 
             ElectricScreenParser.Result result = ElectricScreenParser.parse(cleaned);
+            ElectricReadDiagnostics.outcome(this, true, result);
             if (!result.hasAnything()) return;
 
             lastWindowId = event.getWindowId();
@@ -88,6 +102,8 @@ public final class ElectricAccessibilityService extends AccessibilityService {
             store.save(result.balance, result.battery, result.room);
         } catch (Exception exc) {
             // 无障碍树在页面切换时可能瞬时失效，忽略即可，不能让服务崩
+            ElectricReadDiagnostics.append(this, "EXC",
+                    exc.getClass().getSimpleName() + ": " + exc.getMessage());
         } finally {
             // root 由 getRootInActiveWindow 返回，调用方需释放
             try {

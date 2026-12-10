@@ -4672,3 +4672,61 @@ APK SHA-256                              612880CDE77BD6B734051EDC20C7BEEBCD9CB8D
 apksigner                                Verifies，v2=true / v3=true
 真机覆盖安装                              HONOR JLH-AN00，firstInstallTime 未变
 ```
+
+
+## 无障碍读屏诊断（2026-12-10）
+
+> **版本说明**：本轮只提交源码，未递增 ``app/build.gradle`` 的版本号（仍为 1.9.32 / 63）。
+> 原因：工作区同时存在另一批未提交的主题改动（液态玻璃相关，11:30–12:02 由另一会话产生），
+> 而 ``release-manifest`` 是基于含那批代码的全量构建生成的。版本号与清单必须成对，
+> 否则运行时完整性校验会拦截敏感功能。因此版本递增与发版待两批改动合并后统一处理。
+>
+> 本地另构建了 1.9.33 / 64 用于真机测试（含诊断代码），未提交对应清单。
+
+### 一、背景：真机上「没有读到数据」
+
+1.9.32 装到真机（HONOR JLH-AN00）后，用户手动开启无障碍、打开钉钉电费页，
+App 仍显示「还没有读到数据」。
+
+服务本身是绑定的（`dumpsys accessibility` 显示 Bound services 含本服务、
+Crashed services 为空），所以问题在以下三层之一：
+
+| 层 | 现象 | 需要改动 |
+| --- | --- | --- |
+| 1 | 钉钉界面事件根本没送到本服务 | 事件订阅或 WebView 不暴露 |
+| 2 | 事件到了、能拿到文字，但判定不像电费页 | `looksLikeElectricPage` |
+| 3 | 判定通过，但解析不出余额 | `ElectricScreenParser` |
+
+release 包把 `Log.d` 全部剥离（proguard 的 assumenosideeffects），
+真机上没有任何内部状态可看。所以必须先把现场记录落盘。
+
+### 二、新增 ElectricReadDiagnostics
+
+把关键信息写到 `Android/data/cn.ztu.campus/files/electric-read-diag.txt`：
+
+- `EVENT`：每条钉钉事件（类型、class、节点总数、清洗后文本数）
+- `T`：前 40 条文本片段（每条最多 60 字），用来判断「文字到底有没有暴露」
+- `OUTCOME`：判定结果与解析结果（balance/battery/room）
+- `NOROOT` / `EXC`：`getRootInActiveWindow` 返回 null 或异常
+
+**隐私**：只记录钉钉包名下的内容，只留片段不做长期保存、不上传，
+卸载即清除，用户可自行删除该文件。
+
+服务里在每次事件都记 EVENT + snippets，判定像电费页时再记 OUTCOME。
+这样三种失败层可以一眼区分。
+
+### 三、验证
+
+- 单测 297 项通过（新增 7 项）
+- 模拟器安装启动正常，无崩溃
+- **真机未能验证**：本轮操作时 USB 已断开，仅剩模拟器（x86_64，无钉钉），
+  诊断数据待真机重连后采集
+
+### 四、构建
+
+```text
+tools/selftest/run.ps1                    OK (297 tests)
+APK                                      本地构建 ZTCampus-1.9.33.apk（仅真机测试用，未提交清单）
+version                                  仓库仍为 1.9.32 / 63（见本节开头的版本说明）
+APK SHA-256                              BAF969A463E9B932B7919AB2B7326AE1EF6D0E083FB8A42959AD28A49D713465
+```
