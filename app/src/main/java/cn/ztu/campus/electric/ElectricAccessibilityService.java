@@ -146,7 +146,7 @@ public final class ElectricAccessibilityService extends AccessibilityService {
             ElectricReadDiagnostics.event(this, type,
                     event.getClassName() == null ? "" : event.getClassName().toString(),
                     nodeCount, cleaned.size());
-            ElectricReadDiagnostics.snippets(this, cleaned);
+            ElectricReadDiagnostics.snippets(this, cleaned, looksOk);
 
             if (!looksOk) {
                 // 之前这里静默 return，导致「判定不通过」和「服务崩了」在日志上长得一样

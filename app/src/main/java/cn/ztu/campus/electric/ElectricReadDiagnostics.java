@@ -44,6 +44,21 @@ final class ElectricReadDiagnostics {
      * （往往是「服务刚连上」的关键证据）会被埋掉。超限就轮转。
      */
     private static final long MAX_FILE_BYTES = 512 * 1024;
+    /**
+     * 文本片段最多记录多少「批」。
+     *
+     * <p>滚动时每个 content-changed 事件都会带一批文本，一批 40 行。
+     * 不设上限的话，用户停 3 秒就能写出几千行，把「service connected」
+     * 那几行挤出文件。结构化的行（EVENT/WINDOWS/OUTCOME）照常记，
+     * 片段只留前若干批，够判断「文字到底有没有暴露」即可。
+     */
+    private static final int MAX_PLAIN_BATCHES = 6;
+    /** 判定成电费页之后还允许记多少批（这批才是调解析器要看的）。 */
+    private static final int MAX_PAGE_BATCHES = 20;
+
+    /** 本次服务生命周期内已经写了多少批片段。 */
+    private static int plainBatches;
+    private static int pageBatches;
 
     private ElectricReadDiagnostics() {
     }
@@ -69,6 +84,8 @@ final class ElectricReadDiagnostics {
      * <p>用来在文件里划出「本次会话」的起点，避免和上一次安装/启用留下的旧记录混在一起。
      */
     static void session(Context context, String detail) {
+        plainBatches = 0;
+        pageBatches = 0;
         append(context, "====", detail);
     }
 
@@ -110,20 +127,35 @@ final class ElectricReadDiagnostics {
                         + " texts=" + textCount);
     }
 
-    /** 记录收集到的文本片段，用来判断「文字有没有暴露出来」。 */
-    static void snippets(Context context, List<String> texts) {
+    /**
+     * 记录收集到的文本片段，用来判断「文字有没有暴露出来」。
+     *
+     * <p>配额分两档：普通页面只留前几批，判定成电费页之后再多留一些。
+     * 否则用户在钉钉里翻几下消息，配额就被首页和聊天列表吃光了，
+     * 真正到电费页时反而没有片段可看。
+     *
+     * @param looksLikePage 本次文本是否已判定为电费页
+     */
+    static void snippets(Context context, List<String> texts, boolean looksLikePage) {
         if (texts == null) return;
-        append(context, "TEXTS", "count=" + texts.size());
-        int limit = Math.min(texts.size(), MAX_SNIPPETS);
-        for (int i = 0; i < limit; i++) {
+        int limit = looksLikePage ? MAX_PAGE_BATCHES : MAX_PLAIN_BATCHES;
+        int used = looksLikePage ? pageBatches : plainBatches;
+        if (used >= limit) return;
+        if (looksLikePage) pageBatches++;
+        else plainBatches++;
+        append(context, "TEXTS", "count=" + texts.size()
+                + " batch=" + (used + 1) + "/" + limit
+                + (looksLikePage ? " (电费页)" : ""));
+        int shown = Math.min(texts.size(), MAX_SNIPPETS);
+        for (int i = 0; i < shown; i++) {
             String raw = texts.get(i);
             if (raw == null) continue;
             String t = raw.length() > MAX_SNIPPET_LEN
                     ? raw.substring(0, MAX_SNIPPET_LEN) + "…" : raw;
             append(context, "T", i + ": " + t.replace("\n", "\\n"));
         }
-        if (texts.size() > limit) {
-            append(context, "TEXTS", "…另有 " + (texts.size() - limit) + " 条未记录");
+        if (texts.size() > shown) {
+            append(context, "TEXTS", "…另有 " + (texts.size() - shown) + " 条未记录");
         }
     }
 
