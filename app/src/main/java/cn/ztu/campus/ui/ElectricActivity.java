@@ -117,42 +117,38 @@ public final class ElectricActivity extends Activity {
             content.addView(balanceCard(), cardParams());
             loadBalance();
             loadRecords();
+            // 已授权时把自动读取也带上，两种数据互为参考
+            content.addView(autoReadCard(), cardParams());
         }
-        content.addView(autoReadCard(), cardParams());
     }
 
     /**
-     * 「自动记录余额」卡片。
+     * 「自动记录余额」卡片（已授权登录时显示）。
      *
-     * <p>这条路径解决的是「打开 App 就能看到数字」：用户在钉钉里打开电费页时，
-     * 无障碍服务顺带把余额记下来。勾选一次即生效，不需要 token、不需要输入。
-     *
-     * <p>没有做成应用内开关：系统设置里的勾选本身就是同意，多一层开关只会
-     * 让用户忘了开、然后以为功能坏了。
+     * <p>未授权时它的等价内容在 {@link #primaryReadCard()} 里，那是主入口。
+     * 这里保留一份是为了让接口数据和屏幕读数能对照——两者不一致时
+     * 说明其中一路有问题，用户能看出来。
      */
     private View autoReadCard() {
         LinearLayout card = Ui.card(this);
         boolean enabled = isAccessibilityServiceEnabled();
         ElectricReadingStore readings = new ElectricReadingStore(this);
 
-        card.addView(Ui.bold(this, "自动记录余额", 15, Ui.TEXT));
+        card.addView(Ui.bold(this, "屏幕读数", 15, Ui.TEXT));
 
         if (enabled) {
-            card.addView(Ui.caption(this,
-                    "已开启。你在钉钉里打开电费页时，会自动记下余额，不用手动输入。"));
             if (readings.hasReading()) {
                 String amount = String.format(java.util.Locale.CHINA, "%.2f",
                         readings.balance());
                 card.addView(Ui.caption(this,
-                        "最近读到：" + amount + " 元（" + readings.readAtText() + "）"));
+                        "最近读到 " + amount + " 元（" + readings.readAtText() + "）"));
             } else {
                 card.addView(Ui.caption(this,
-                        "还没有读到数据。去钉钉打开一次电费页，回来这里就能看到。"));
+                        "已开启，但还没读到数据。去钉钉打开一次电费页即可。"));
             }
         } else {
             card.addView(Ui.caption(this,
-                    "开启后，你在钉钉里打开电费页时，本应用会自动记下余额。"
-                            + "只读取钉钉界面的文字，不点击、不修改任何东西。"));
+                    "开启后可在钉钉打开电费页时自动记下余额。"));
             TextView go = Ui.outlineButton(this, "去系统设置开启");
             go.setContentDescription("打开系统无障碍设置以启用余额读取");
             go.setOnClickListener(v -> openAccessibilitySettings());
@@ -226,56 +222,106 @@ public final class ElectricActivity extends Activity {
      * <p>唯一的一次性成本是绑定 corpId：电费页的免登 JS 要求 URL 带 corpId，
      * 否则卡在「正在登录」。corpId 只能在钉钉里看到，所以让用户复制一次链接。
      */
+    /**
+     * 未授权时的主路径：靠无障碍读屏自动记录余额。
+     *
+     * <p><b>为什么不用「绑定链接 + 一键跳转」了</b>：那条路要求用户从钉钉复制
+     * 电费页链接以取得 corpId，但「数智昭院」是钉钉微应用，真机上取不到可复制的
+     * URL（2026-12-10 实测失败）。所以改成不依赖 corpId 的方案：
+     * 用户在钉钉里正常打开电费页，本应用读屏幕。
+     *
+     * <p>用户只需：授权一次 → 平时怎么看电费就怎么看 → 回到本页就有数字。
+     */
     private void renderNeedAuth() {
-        LinearLayout card = Ui.card(this);
+        content.addView(primaryReadCard(), cardParams());
+        content.addView(advancedCard(), cardParams());
+    }
 
-        String corpId = session.dingCorpId();
-        boolean bound = corpId != null && !corpId.isEmpty();
+    /** 主入口：自动读取余额。 */
+    private View primaryReadCard() {
+        LinearLayout card = Ui.card(this);
+        boolean a11y = isAccessibilityServiceEnabled();
+        ElectricReadingStore readings = new ElectricReadingStore(this);
 
         card.addView(Ui.bold(this, "查看电费余额", 16, Ui.TEXT));
 
-        if (bound) {
+        if (a11y) {
             card.addView(Ui.caption(this,
-                    "点下方按钮直接进入钉钉的官方电费页，页面上会显示当前余额。"
-                            + "只查看，不做任何修改。"));
-            TextView open = Ui.button(this, "打开钉钉电费页");
-            open.setContentDescription("跳转到钉钉内的官方电费页面");
-            open.setOnClickListener(v -> openElectricInDingTalk(corpId));
+                    "怎么用：在钉钉里打开电费页看一眼，余额会自动记到这里。"));
+
+            LinearLayout steps = Ui.linear(this, true);
+            steps.setPadding(0, Ui.dp(this, 10), 0, 0);
+            addStep(steps, 1, "点下面按钮打开钉钉");
+            addStep(steps, 2, "进入「数智昭院」→ 电费/电控充值");
+            addStep(steps, 3, "回到本页，余额已自动记录");
+            card.addView(steps);
+
+            TextView open = Ui.button(this, "打开钉钉");
+            open.setContentDescription("打开钉钉，之后自行进入数智昭院的电费页");
+            open.setOnClickListener(v -> openDingTalkApp());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = Ui.dp(this, 12);
             card.addView(open, lp);
 
-            TextView rebind = Ui.caption(this, "换个账号或链接不对？点这里重新绑定");
-            rebind.setTextIsSelectable(false);
-            rebind.setPadding(0, Ui.dp(this, 10), 0, 0);
-            rebind.setOnClickListener(v -> showLinkDialog());
-            card.addView(rebind);
+            // 已读到的数据
+            if (readings.hasReading()) {
+                String amount = String.format(java.util.Locale.CHINA, "%.2f",
+                        readings.balance());
+                TextView value = Ui.bold(this, amount + " 元", 24, Ui.TEXT);
+                value.setPadding(0, Ui.dp(this, 14), 0, 0);
+                card.addView(value);
+                String extra = "";
+                if (readings.battery() != null) {
+                    extra = "剩余 " + String.format(java.util.Locale.CHINA, "%.2f",
+                            readings.battery()) + " 度 · ";
+                }
+                card.addView(Ui.caption(this,
+                        extra + "读取于 " + readings.readAtText()));
+            } else {
+                card.addView(Ui.caption(this, "还没有读到数据，去钉钉打开一次电费页即可。"));
+            }
         } else {
             card.addView(Ui.caption(this,
-                    "只需绑定一次：在钉钉里打开电费页，点右上角「···」→「复制链接」，"
-                            + "回到这里粘贴。之后每次都能一键直达。"));
+                    "需要开启一次「余额读取」权限。开启后不用再管，"
+                            + "你在钉钉看电费时本应用会自动记下余额。"));
 
             LinearLayout steps = Ui.linear(this, true);
             steps.setPadding(0, Ui.dp(this, 10), 0, 0);
-            addStep(steps, 1, "打开钉钉 →「数智昭院」→ 找到电费/电控充值");
-            addStep(steps, 2, "进入后点右上角「···」→「复制链接」");
-            addStep(steps, 3, "回到本页点下方按钮，粘贴刚才复制的链接");
+            addStep(steps, 1, "点下面按钮进入系统无障碍设置");
+            addStep(steps, 2, "找到「昭院通 · 电费余额读取」，打开开关");
+            addStep(steps, 3, "返回本页，之后就能自动记录");
             card.addView(steps);
 
-            TextView bind = Ui.button(this, "绑定钉钉电费页");
-            bind.setContentDescription("粘贴从钉钉复制的链接以完成绑定");
-            bind.setOnClickListener(v -> showLinkDialog());
+            TextView go = Ui.button(this, "去系统设置开启");
+            go.setContentDescription("打开系统无障碍设置以启用余额读取");
+            go.setOnClickListener(v -> openAccessibilitySettings());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = Ui.dp(this, 12);
-            card.addView(bind, lp);
-        }
-        content.addView(card, cardParams());
+            card.addView(go, lp);
 
-        // 进阶路径：让本页自动查询（需要凭证），折叠在下面
-        if (bound) {
-            content.addView(advancedCard(), cardParams());
+            card.addView(Ui.caption(this,
+                    "只读取钉钉界面的文字，不点击、不修改任何东西，"
+                            + "也不会读取其它应用的界面。"));
+        }
+        return card;
+    }
+
+    /** 打开钉钉。不做深链跳转——钉钉微应用取不到 URL，跳不到具体页面。 */
+    private void openDingTalkApp() {
+        try {
+            Intent intent = getPackageManager()
+                    .getLaunchIntentForPackage("com.alibaba.android.rimet");
+            if (intent == null) {
+                setStatus("未安装钉钉");
+                return;
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            setStatus("在钉钉里进入数智昭院 → 电费，回来即可");
+        } catch (Exception exc) {
+            setStatus("无法打开钉钉：" + exc.getClass().getSimpleName());
         }
     }
 
@@ -306,12 +352,19 @@ public final class ElectricActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 10);
         advanced.addView(paste, lp);
+
+        // 手动指定 corpId：钉钉微应用通常取不到链接，所以这条一般用不上，
+        // 只在能从别的渠道拿到组织 ID 时才需要
+        TextView corpLink = Ui.caption(this, "如果知道学校钉钉的 corpId，点这里手动指定 ›");
+        corpLink.setPadding(0, Ui.dp(this, 12), 0, 0);
+        corpLink.setOnClickListener(v -> showLinkDialog());
+        advanced.addView(corpLink);
         return advanced;
     }
 
-    /** 粘贴钉钉链接完成绑定。 */
+    /** 手动指定 corpId（一般用不到，见 advancedCard 里的说明）。 */
     private void showLinkDialog() {
-        EditText input = Ui.input(this, "粘贴从钉钉复制的链接");
+        EditText input = Ui.input(this, "粘贴钉钉链接或直接填 corpId");
         input.setSingleLine(false);
         input.setMinLines(3);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -321,15 +374,16 @@ public final class ElectricActivity extends Activity {
         box.addView(input);
 
         new android.app.AlertDialog.Builder(this)
-                .setTitle("绑定钉钉电费页")
-                .setMessage("在钉钉的电费页面点「···→复制链接」，把内容粘到下面。")
+                .setTitle("指定钉钉 corpId")
+                .setMessage("钉钉微应用一般取不到可复制的链接。"
+                        + "如果你从学校通知或同学那里拿到了 corpId（ding 开头 32 位），可以填在这里。")
                 .setView(box)
-                .setPositiveButton("绑定", (d, w) -> {
+                .setPositiveButton("保存", (d, w) -> {
                     String value = input.getText().toString().trim();
                     ElectricDingTalkLink.Parsed parsed = ElectricDingTalkLink.parse(value);
                     if (!parsed.ok()) {
                         new android.app.AlertDialog.Builder(this)
-                                .setTitle("链接不可用")
+                                .setTitle("不可用")
                                 .setMessage(parsed.error)
                                 .setPositiveButton("重试", (dd, ww) -> showLinkDialog())
                                 .setNegativeButton("取消", null)
@@ -337,8 +391,10 @@ public final class ElectricActivity extends Activity {
                         return;
                     }
                     session.saveDingCorpId(parsed.corpId);
-                    setStatus("已绑定，下次可一键打开");
+                    setStatus("已保存，点「打开钉钉电费页」试试");
                     render();
+                    // 保存后直接尝试跳转，省一步
+                    openElectricInDingTalk(parsed.corpId);
                 })
                 .setNegativeButton("取消", null)
                 .show();
