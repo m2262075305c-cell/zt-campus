@@ -304,19 +304,21 @@ public final class ElectricActivity extends Activity {
                 "电费接口只认钉钉身份。把「组织 ID（corpId）」与「你的钉钉用户 ID（dingUserId）」"
                         + "填一次，本应用就能自己换新凭证，每 15 秒刷新余额，不必再进钉钉看。"));
 
-        // 实测提醒：钉钉正式版默认不开 WebView 调试通道，chrome://inspect 里根本看不到它的页面
+        // 实测提醒：钉钉正式版不开 WebView 调试通道，chrome://inspect 看不到它的页面，
+        // 所以取值的正路是「···→复制链接」，而不是调试控制台。
         TextView warn = Ui.text(this,
-                "前提：钉钉必须开着 WebView 调试。实测本机（钉钉正式版）看不到页面，"
-                        + "那种情况下请用上面的读屏方式。", 13, Ui.ACCENT);
+                "「复制链接」里的地址带 corpId；若还带 dingUserId，本应用就能长期自动换凭证。"
+                        + "只带 corpId 时，页面内身份仍要靠钉钉，本应用只能读屏或手填凭证。",
+                13, Ui.ACCENT);
         warn.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(warn);
 
         LinearLayout steps = Ui.linear(this, true);
         steps.setPadding(0, Ui.dp(this, 10), 0, 0);
-        addStep(steps, 1, "手机连电脑，Chrome 打开 chrome://inspect");
-        addStep(steps, 2, "钉钉里打开电费页，回到 Chrome 点它的 inspect");
-        addStep(steps, 3, "控制台执行：copy(JSON.stringify({url: location.href, ls: {...localStorage}}))");
-        addStep(steps, 4, "把复制到的内容粘到下面，点「保存并连接」");
+        addStep(steps, 1, "钉钉里打开电费页");
+        addStep(steps, 2, "点右上角「···」→「复制链接」");
+        addStep(steps, 3, "回到本页点「从剪贴板读取」");
+        addStep(steps, 4, "点「保存并连接」");
         card.addView(steps);
 
         EditText input = Ui.input(this, "粘贴链接或控制台输出，会自动提取两个 ID");
@@ -332,6 +334,25 @@ public final class ElectricActivity extends Activity {
         inputLp.topMargin = Ui.dp(this, 12);
         card.addView(input, inputLp);
 
+        TextView paste = Ui.outlineButton(this, "从剪贴板读取");
+        paste.setContentDescription("从剪贴板读取钉钉复制的链接");
+        paste.setOnClickListener(v -> {
+            String text = readClipboard();
+            if (text.isEmpty()) {
+                setStatus("剪贴板是空的，先在钉钉里「···→复制链接」");
+                return;
+            }
+            input.setText(text);
+            String corp = ElectricDingTalkLink.extractCorpId(text);
+            String dingUser = ElectricDingTalkLink.extractDingUserId(text);
+            setStatus("已读取：" + (corp.isEmpty() ? "缺 corpId" : "corpId 识别到")
+                    + " / " + (dingUser.isEmpty() ? "缺 dingUserId" : "dingUserId 识别到"));
+        });
+        LinearLayout.LayoutParams pasteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pasteLp.topMargin = Ui.dp(this, 8);
+        card.addView(paste, pasteLp);
+
         TextView save = Ui.button(this, "保存并连接");
         save.setContentDescription("保存钉钉身份绑定并换取凭证");
         save.setOnClickListener(v -> bindAndConnect(input.getText().toString()));
@@ -344,6 +365,22 @@ public final class ElectricActivity extends Activity {
                 "这两个 ID 只用来换凭证，不含密码，也不能操作账户；卸载即清除。"
                         + "换了手机或换了钉钉账号，重新绑一次即可。"));
         return card;
+    }
+
+    /** 读剪贴板。用户从钉钉「···→复制链接」复制的就是那段地址。 */
+    private String readClipboard() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || cm.getPrimaryClip() == null
+                    || cm.getPrimaryClip().getItemCount() == 0) {
+                return "";
+            }
+            CharSequence text = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            return text == null ? "" : text.toString().trim();
+        } catch (Exception exc) {
+            return "";
+        }
     }
 
     /** 解析并保存绑定，然后立刻换一次凭证验证。 */
@@ -455,8 +492,31 @@ public final class ElectricActivity extends Activity {
         return card;
     }
 
-    /** 打开钉钉。不做深链跳转——钉钉微应用取不到 URL，跳不到具体页面。 */
+    /**
+     * 打开钉钉电费页。
+     *
+     * <p>优先走深链直达：用 {@link ElectricDingTalkLink#DEFAULT_CORP_ID} 拼出
+     * 「带 corpId 的电费页 URL」，再包成 {@code dingtalkclient/page/link}。
+     * 2026-12-10 在真机上验过：直接落在「电控充值」页且免登成功，比让用户
+     * 从工作台一层层点进去省三四步。
+     *
+     * <p>钉钉没装或深链被拒时，退回「打开钉钉首页」。
+     */
     private void openDingTalkApp() {
+        String corpId = session.dingCorpId().isEmpty()
+                ? ElectricDingTalkLink.DEFAULT_CORP_ID : session.dingCorpId();
+        String deep = ElectricDingTalkLink.buildDingTalkUri(corpId);
+        if (!deep.isEmpty()) {
+            try {
+                Intent direct = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(deep));
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(direct);
+                setStatus("已跳到钉钉电费页");
+                return;
+            } catch (Exception ignored) {
+                // 深链不通就退回首页，不要让按钮点了没反应
+            }
+        }
         try {
             Intent intent = getPackageManager()
                     .getLaunchIntentForPackage("com.alibaba.android.rimet");

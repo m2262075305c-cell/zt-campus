@@ -23,6 +23,18 @@ import java.util.regex.Pattern;
  */
 public final class ElectricDingTalkLink {
 
+    /**
+     * 昭通学院钉钉组织的 corpId（2026-12-10 真机验证）。
+     *
+     * <p>来源：电费站点前端 JS 里硬编码的 4 个 corpId 之一。用它 + 钉钉深链，
+     * 在 HONOR JLH-AN00（钉钉 9.0.17）上直接打开了「电控充值」页并完成免登
+     * （页面显示真实姓名）。所以不需要用户再去复制链接拿 corpId。
+     *
+     * <p>另一个用它的原因：这个 corpId 配上 {@code /ding/V4LoginByDingUserId}
+     * 时服务端返回「该用户不存在企业中」而不是「单位不存在」，说明组织本身是对的。
+     */
+    public static final String DEFAULT_CORP_ID = "ding0ba060b6d1464565a1320dcb25e91351";
+
     /** 钉钉企业组织 ID：ding + 32 位十六进制。 */
     private static final Pattern CORP_ID = Pattern.compile("ding[a-fA-F0-9]{32}");
 
