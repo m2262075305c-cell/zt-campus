@@ -281,8 +281,10 @@ public final class ElectricActivity extends Activity {
      * <p>用户只需：授权一次 → 平时怎么看电费就怎么看 → 回到本页就有数字。
      */
     private void renderNeedAuth() {
-        content.addView(bindCard(), cardParams());
+        // 顺序按「在本机上真的能用」排：
+        // 读屏（不依赖钉钉调试通道）-> 绑定（依赖 chrome://inspect，很多机型用不了）-> 贴 token
         content.addView(primaryReadCard(), cardParams());
+        content.addView(bindCard(), cardParams());
         content.addView(advancedCard(), cardParams());
     }
 
@@ -301,6 +303,13 @@ public final class ElectricActivity extends Activity {
         card.addView(Ui.caption(this,
                 "电费接口只认钉钉身份。把「组织 ID（corpId）」与「你的钉钉用户 ID（dingUserId）」"
                         + "填一次，本应用就能自己换新凭证，每 15 秒刷新余额，不必再进钉钉看。"));
+
+        // 实测提醒：钉钉正式版默认不开 WebView 调试通道，chrome://inspect 里根本看不到它的页面
+        TextView warn = Ui.text(this,
+                "前提：钉钉必须开着 WebView 调试。实测本机（钉钉正式版）看不到页面，"
+                        + "那种情况下请用上面的读屏方式。", 13, Ui.ACCENT);
+        warn.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(warn);
 
         LinearLayout steps = Ui.linear(this, true);
         steps.setPadding(0, Ui.dp(this, 10), 0, 0);
