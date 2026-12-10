@@ -2,19 +2,26 @@
 <!--
   电费余额自动读取的无障碍服务配置。
 
-  设计原则：把权限收窄到最小。
+  设计原则：把权限收窄到最小，同时保证「真的能读到」。
   - packageNames 只写钉钉：系统层面就限制了本服务只接收钉钉的事件，
     其它应用（微信、银行、相册……）的界面内容根本不会被送到本服务。
-  - 只订阅窗口状态与内容变化两类事件，不订阅点击、滚动等。
   - 不声明 canRequestFilterKeyEvents / canPerformGestures，
     服务没有任何执行手势或按键的能力。
+
+  三个 flag 是 1.9.34 补的，缺任何一个都会读不到钉钉的 H5 内容：
+  - flagRetrieveInteractiveWindows：允许 getWindows() 拿到所有窗口。
+    钉钉的电费页是 H5，可能渲染在子窗口/独立 WebView 里，
+    只用 getRootInActiveWindow() 会拿不到。
+  - flagIncludeNotImportantViews：WebView 内部大量节点被标记为
+    「对无障碍不重要」，不带上这个 flag 会被整片跳过。
+  - flagReportViewIds：带上 viewId，便于把「余额」标签和它的数值节点关联起来。
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewTextChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:description="@string/electric_accessibility_desc"
-    android:notificationTimeout="300"
+    android:notificationTimeout="150"
     android:packageNames="com.alibaba.android.rimet"
     android:settingsActivity="cn.ztu.campus.ui.ElectricActivity" />

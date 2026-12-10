@@ -61,7 +61,8 @@ public final class ElectricAccessibilityService extends AccessibilityService {
 
         int type = event.getEventType();
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             return;
         }
 
@@ -70,27 +71,36 @@ public final class ElectricAccessibilityService extends AccessibilityService {
             return;
         }
 
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) {
+        // 关键：遍历【所有】窗口，而不只是 active window。
+        // 钉钉的电费页是 H5，可能渲染在子窗口或独立 WebView 里，
+        // 只用 getRootInActiveWindow() 会拿不到内容（这是上一版读不到数据的主因之一）。
+        List<AccessibilityNodeInfo> roots = collectRoots();
+        if (roots.isEmpty()) {
             ElectricReadDiagnostics.append(this, "NOROOT",
-                    "getRootInActiveWindow 返回 null");
+                    "getWindows 与 getRootInActiveWindow 都没拿到根节点");
             return;
         }
 
         try {
             List<String> texts = new ArrayList<>();
-            collect(root, texts, 0);
+            for (AccessibilityNodeInfo root : roots) {
+                collect(root, texts, 0);
+                // 主动搜索：即便内容被折叠/未触发文本变化事件，也能按关键词捞出来
+                searchByKeyword(root, texts, "余额");
+                searchByKeyword(root, texts, "电量");
+                searchByKeyword(root, texts, "电费");
+                searchByKeyword(root, texts, "元");
+            }
 
             List<String> cleaned = ElectricScreenParser.clean(texts);
             boolean looksOk = ElectricScreenParser.looksLikeElectricPage(cleaned);
 
-            // 落诊断：每次事件都记，用来判断「文字到底有没有暴露」
             ElectricReadDiagnostics.event(this, type,
                     event.getClassName() == null ? "" : event.getClassName().toString(),
                     texts.size(), cleaned.size());
+            ElectricReadDiagnostics.append(this, "WINDOWS", "roots=" + roots.size());
             ElectricReadDiagnostics.snippets(this, cleaned);
 
-            // 只有「像电费页」才记完整判定，避免刷屏
             if (!looksOk) return;
 
             ElectricScreenParser.Result result = ElectricScreenParser.parse(cleaned);
@@ -105,12 +115,101 @@ public final class ElectricAccessibilityService extends AccessibilityService {
             ElectricReadDiagnostics.append(this, "EXC",
                     exc.getClass().getSimpleName() + ": " + exc.getMessage());
         } finally {
-            // root 由 getRootInActiveWindow 返回，调用方需释放
-            try {
-                root.recycle();
-            } catch (Exception ignored) {
+            for (AccessibilityNodeInfo root : roots) {
+                try {
+                    root.recycle();
+                } catch (Exception ignored) {
+                }
             }
         }
+    }
+
+    /**
+     * 收集所有可交互窗口的根节点。
+     *
+     * <p>依赖配置里的 {@code flagRetrieveInteractiveWindows}；没有那个 flag 时
+     * {@code getWindows()} 会返回空，此时退回 {@code getRootInActiveWindow()}。
+     */
+    private List<AccessibilityNodeInfo> collectRoots() {
+        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        try {
+            List<android.view.accessibility.AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (android.view.accessibility.AccessibilityWindowInfo w : windows) {
+                    if (w == null) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) roots.add(r);
+                }
+            }
+        } catch (Exception ignored) {
+            // 部分 ROM 上 getWindows 可能受限
+        }
+        if (roots.isEmpty()) {
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            if (r != null) roots.add(r);
+        }
+        return roots;
+    }
+
+    /**
+     * 按关键词主动搜索节点文本。
+     *
+     * <p>比被动等事件可靠：WebView 里的文本有时不会触发
+     * {@code TYPE_WINDOW_CONTENT_CHANGED}，或者触发时内容还没渲染完。
+     * 主动搜索能直接命中。
+     *
+     * <p>同时取父节点的文本——常见布局是「标签」和「数值」在同一个父容器下，
+     * 只取命中节点会漏掉数值。
+     */
+    private void searchByKeyword(AccessibilityNodeInfo root, List<String> out, String keyword) {
+        try {
+            List<AccessibilityNodeInfo> hits = root.findAccessibilityNodeInfosByText(keyword);
+            if (hits == null) return;
+            for (AccessibilityNodeInfo node : hits) {
+                if (node == null) continue;
+                CharSequence text = node.getText();
+                if (text != null && text.length() > 0) addUnique(out, text.toString());
+                CharSequence desc = node.getContentDescription();
+                if (desc != null && desc.length() > 0) addUnique(out, desc.toString());
+
+                AccessibilityNodeInfo parent = node.getParent();
+                if (parent != null) {
+                    try {
+                        CharSequence pt = parent.getText();
+                        if (pt != null && pt.length() > 0) addUnique(out, pt.toString());
+                        // 父容器的直接子节点也扫一遍，数值往往在同级
+                        int n = parent.getChildCount();
+                        for (int i = 0; i < n && i < 8; i++) {
+                            AccessibilityNodeInfo sib = parent.getChild(i);
+                            if (sib == null) continue;
+                            try {
+                                CharSequence st = sib.getText();
+                                if (st != null && st.length() > 0) addUnique(out, st.toString());
+                            } finally {
+                                try {
+                                    sib.recycle();
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    } finally {
+                        try {
+                            parent.recycle();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 搜索失败不影响已收集的文本
+        }
+    }
+
+    private static void addUnique(List<String> list, String value) {
+        if (value == null) return;
+        String v = value.trim();
+        if (v.isEmpty()) return;
+        if (!list.contains(v)) list.add(v);
     }
 
     /** 递归收集节点文本。设深度上限，避免极端页面导致递归过深。 */
