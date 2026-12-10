@@ -39,6 +39,14 @@ public final class ElectricSession {
     private static final String K_SAVED_AT = "savedAt";
     /** 钉钉企业 corpId：用户从钉钉复制的链接里提取一次，之后一键直达用。 */
     private static final String K_CORP_ID = "dingCorpId";
+    /**
+     * 钉钉里的用户 id（dingUserId）。
+     *
+     * <p>它和 corpId 一起构成「可续期的身份」：只要这两个还在，
+     * 就能随时调 {@code /ding/V4LoginByDingUserId} 换一张新 token，
+     * 不用再去钉钉里翻一次。这是做成「自动刷新」的关键。
+     */
+    private static final String K_DING_USER_ID = "dingUserId";
 
     private final SecurePrefs prefs;
     private final SharedPreferences raw;
@@ -103,6 +111,69 @@ public final class ElectricSession {
 
     public void saveDingCorpId(String corpId) {
         raw.edit().putString(K_CORP_ID, corpId == null ? "" : corpId.trim()).apply();
+    }
+
+    /** 已绑定的钉钉用户 id；未绑定返回空串。 */
+    public String dingUserId() {
+        String value = raw.getString(K_DING_USER_ID, "");
+        return value == null ? "" : value;
+    }
+
+    /**
+     * 保存一次性绑定（corpId + dingUserId）。
+     *
+     * <p>这两个值只用于换 token，本身不是登录凭证；保存后即可长期自动续期。
+     */
+    public void saveBinding(String corpId, String dingUserId) {
+        SharedPreferences.Editor editor = raw.edit();
+        editor.putString(K_CORP_ID, corpId == null ? "" : corpId.trim());
+        editor.putString(K_DING_USER_ID, dingUserId == null ? "" : dingUserId.trim());
+        editor.apply();
+    }
+
+    /** 是否具备「自动换 token」的条件（corpId 与 dingUserId 都有）。 */
+    public boolean canAutoLogin() {
+        return !dingCorpId().isEmpty() && !dingUserId().isEmpty();
+    }
+
+    /**
+     * 用绑定的 corpId + dingUserId 换一张新 token。
+     *
+     * <p><b>为什么这条路能走通</b>（2026-12-10 实测）：{@code /ding/V4LoginByDingUserId}
+     * 只校验「企业 + 用户」，<b>不需要 authCode</b>。用假 corpId 得到 503「单位不存在」，
+     * 用站点硬编码的真实 corpId + 假 dingUserId 得到 500「该用户不存在企业中」——
+     * 说明参数名与语义就是这样，只要 dingUserId 是真的就能拿到 token。
+     *
+     * <p>这一步把「凭证几小时就过期」变成「绑定一次、长期自动续期」，
+     * 也是自动刷新能做到的前提。
+     */
+    public Result<String> acquireToken() {
+        if (!canAutoLogin()) {
+            return Result.fail("还没绑定钉钉身份（需要 corpId 与 dingUserId）");
+        }
+        ElectricHttp.Response r = new ElectricHttp("").postPublic(
+                SecureStrings.s(77),
+                ElectricHttp.content("corpId", dingCorpId(), "dingUserId", dingUserId()));
+        ElectricResponseProbe.write(appContext, "dinglogin", r.content);
+        if (!r.isOk()) {
+            return Result.fail(r.message(), false);
+        }
+        String fresh = cn.ztu.campus.electric.ElectricProtocol.tokenFrom(r.content);
+        if (fresh.isEmpty()) {
+            return Result.fail("免登成功但响应里没有 token，接口可能改版");
+        }
+        saveToken(fresh);
+        // 顺手把服务端给的档案字段存下来（有就存，没有不影响）
+        if (r.content != null) {
+            // 服务端没给就传 null，别用空串把已有档案覆盖掉
+            String name = r.content.optString("userName", "");
+            String unit = r.content.optString("unitGuid", "");
+            String guid = r.content.optString("userGuid", "");
+            saveProfile(name.isEmpty() ? null : name,
+                    unit.isEmpty() ? null : unit,
+                    guid.isEmpty() ? null : guid);
+        }
+        return Result.ok(fresh);
     }
 
     public void saveProfile(String name, String unit, String guid) {

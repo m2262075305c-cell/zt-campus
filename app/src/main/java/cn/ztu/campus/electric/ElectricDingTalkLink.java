@@ -113,6 +113,46 @@ public final class ElectricDingTalkLink {
     }
 
     /**
+     * 从任意粘贴内容里提取 corpId（不校验域名，供「绑定钉钉身份」用）。
+     *
+     * <p>与 {@link #parse} 的区别：这里不要求是一条完整链接。
+     * 用户从控制台复制出来的可能是一整段 JSON 或 URL，只关心里面有没有组织 ID。
+     */
+    public static String extractCorpId(String input) {
+        if (input == null) return "";
+        Matcher matcher = CORP_ID.matcher(input);
+        return matcher.find() ? matcher.group() : "";
+    }
+
+    /**
+     * 从粘贴内容里提取钉钉用户 id（dingUserId）。
+     *
+     * <p>两种常见形态都要吃下：
+     * <ul>
+     *   <li>URL 查询串：{@code ?corpId=ding...&dingUserId=123456}</li>
+     *   <li>控制台输出：{@code {"dingUserId":"123456","corpId":"ding..."}}</li>
+     * </ul>
+     *
+     * <p>之所以要它：{@code /ding/V4LoginByDingUserId} 只认「企业 + 用户」，
+     * 拿到这两个值就能随时换新 token（2026-12-10 实测，假 dingUserId 返回
+     * 「该用户不存在企业中」而不是「单位不存在」）。所以它是自动刷新的钥匙。
+     */
+    public static String extractDingUserId(String input) {
+        if (input == null) return "";
+        String text = input.trim();
+        if (text.isEmpty()) return "";
+        String[] patterns = {
+                "dingUserId[\"']?\\s*[=:]\\s*[\"']?([A-Za-z0-9_\\-]+)",
+                "userId[\"']?\\s*[=:]\\s*[\"']?([A-Za-z0-9_\\-]{6,})",
+        };
+        for (String pattern : patterns) {
+            Matcher matcher = Pattern.compile(pattern).matcher(text);
+            if (matcher.find()) return matcher.group(1);
+        }
+        return "";
+    }
+
+    /**
      * 构造最终可用的电费页地址。
      *
      * <p>无论用户粘的是钉钉内部链接还是网页链接，都统一成「带 corpId 的电费页 URL」，

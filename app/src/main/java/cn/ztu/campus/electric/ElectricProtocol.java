@@ -71,6 +71,46 @@ public final class ElectricProtocol {
         }
     }
 
+    /**
+     * 从 {@code /ding/V4LoginByDingUserId} 的 {@code messageContent} 里取出 token。
+     *
+     * <p><b>为什么按多个键名找</b>：这个响应只逆向到「含 token」，没抓到真实样本。
+     * SaaS 的字段命名在不同版本里出现过 {@code token} / {@code accessToken} /
+     * {@code Token}，也可能嵌在 {@code user} 下。与其猜一个写死，不如按序找，
+     * 都找不到就返回空串，由上层报「响应里没有 token」而不是存个空值进去。
+     *
+     * <p>取值要求长度 ≥ 16：真实凭证是长串，短值多半是状态标记（如 "1"），
+     * 拿它当 token 会让后续请求全部 102。
+     *
+     * @param content 响应里的 messageContent（可为 null）
+     * @return token 字符串；找不到返回空串
+     */
+    public static String tokenFrom(org.json.JSONObject content) {
+        if (content == null) return "";
+        String[] keys = {"token", "accessToken", "access_token", "Token", "Authorization"};
+        for (String key : keys) {
+            String value = content.optString(key, "");
+            if (isLikelyToken(value)) return value.trim();
+        }
+        // 再找一层：{user:{token:...}} / {data:{token:...}}
+        String[] nested = {"user", "data", "userInfo"};
+        for (String key : nested) {
+            org.json.JSONObject inner = content.optJSONObject(key);
+            if (inner == null) continue;
+            for (String tokenKey : keys) {
+                String value = inner.optString(tokenKey, "");
+                if (isLikelyToken(value)) return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private static boolean isLikelyToken(String value) {
+        if (value == null) return false;
+        String v = value.trim();
+        return v.length() >= 16 && !"null".equals(v);
+    }
+
     /** 统一的浏览器 UA。服务端对 UA 不敏感，但带一个稳定的值便于排查。 */
     public static final String UA =
             "Mozilla/5.0 (Linux; Android 14; ZTCampus) AppleWebKit/537.36 "

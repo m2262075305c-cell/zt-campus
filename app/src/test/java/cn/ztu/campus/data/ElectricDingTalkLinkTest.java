@@ -112,6 +112,38 @@ public class ElectricDingTalkLinkTest {
         assertEquals("", ElectricDingTalkLink.buildDingTalkUri(""));
     }
 
+    // ------------------------------------------------------------------
+    // 绑定钉钉身份（corpId + dingUserId）用到的两个提取器
+    //
+    // 保护的是「自动刷新」的前提：这两个值取错，/ding/V4LoginByDingUserId
+    // 就换不到 token，页面退回「需要重新绑定」。
+    // ------------------------------------------------------------------
+
+    @Test
+    public void extractCorpIdFromAnyText() {
+        String url = "https://am.ztu.edu.cn/parent/?corpId=" + CORP + "&dingUserId=1234567890";
+        assertEquals(CORP, ElectricDingTalkLink.extractCorpId(url));
+        assertEquals(CORP, ElectricDingTalkLink.extractCorpId("{\"corpId\":\"" + CORP + "\"}"));
+        assertEquals("", ElectricDingTalkLink.extractCorpId("没有组织标识"));
+        assertEquals("", ElectricDingTalkLink.extractCorpId(null));
+    }
+
+    @Test
+    public void extractDingUserIdFromUrlAndJson() {
+        String url = "https://am.ztu.edu.cn/parent/?corpId=" + CORP + "&dingUserId=1234567890";
+        assertEquals("1234567890", ElectricDingTalkLink.extractDingUserId(url));
+
+        String json = "{\"corpId\":\"" + CORP + "\",\"dingUserId\":\"ab12cd34-ef56\"}";
+        assertEquals("ab12cd34-ef56", ElectricDingTalkLink.extractDingUserId(json));
+
+        // 控制台里常见的赋值语句形态
+        String console = "localStorage.dingUserId = 'staff0086'";
+        assertEquals("staff0086", ElectricDingTalkLink.extractDingUserId(console));
+
+        assertEquals("", ElectricDingTalkLink.extractDingUserId("只有链接没有用户 id"));
+        assertEquals("", ElectricDingTalkLink.extractDingUserId(null));
+    }
+
     @Test
     public void roundTripParseAfterBuild() {
         // App 构造出的链接，再解析一次应能取回同一个 corpId

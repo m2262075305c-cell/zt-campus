@@ -126,6 +126,48 @@ public final class ElectricHttp {
         }
     }
 
+    /**
+     * POST 一个<b>不需要登录态</b>的接口（免登链里的 {@code /ding/*}）。
+     *
+     * <p>与 {@link #post} 的唯一区别：不要求本地有 token，也不发 authorization 头。
+     * 带上一个空 token 头会被服务端判成 102，反而看不清真实错误。
+     */
+    public Response postPublic(String path, JSONObject messageContent) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put(ElectricProtocol.WRAP_KEY,
+                    messageContent == null ? new JSONObject() : messageContent);
+        } catch (Exception exc) {
+            return Response.failure("构造请求失败");
+        }
+
+        String urlString = ElectricProtocol.API_BASE + path;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlString).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("User-Agent", ElectricProtocol.UA);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String raw = stream == null ? "" : readAll(stream);
+            return parse(status, raw);
+        } catch (Exception exc) {
+            return Response.failure(exc.getClass().getSimpleName() + "：" + exc.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     private static Response parse(int status, String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return Response.failure("服务端返回空响应（HTTP " + status + "）");

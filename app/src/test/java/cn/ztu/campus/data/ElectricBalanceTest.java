@@ -158,6 +158,29 @@ public class ElectricBalanceTest {
         assertFalse(ElectricProtocol.isAuthFailure(ElectricProtocol.CODE_OK));
     }
 
+    // ------------------------------------------------------------------
+    // 免登响应里取 token（自动刷新的关键一步）
+    // ------------------------------------------------------------------
+
+    @Test
+    public void tokenFromTopLevelKeys() throws Exception {
+        assertEquals("abcdefghijklmnop1234",
+                ElectricProtocol.tokenFrom(json("{\"token\":\"abcdefghijklmnop1234\"}")));
+        assertEquals("abcdefghijklmnop1234",
+                ElectricProtocol.tokenFrom(json("{\"accessToken\":\"abcdefghijklmnop1234\"}")));
+    }
+
+    @Test
+    public void tokenFromNestedOrMissing() throws Exception {
+        assertEquals("abcdefghijklmnop1234",
+                ElectricProtocol.tokenFrom(json("{\"user\":{\"token\":\"abcdefghijklmnop1234\"}}")));
+        // 没有就是没有，返回空串让上层报「接口可能改版」，不能返一个空 token 去发请求
+        assertEquals("", ElectricProtocol.tokenFrom(json("{\"userName\":\"张三\"}")));
+        assertEquals("", ElectricProtocol.tokenFrom(null));
+        // 短值多半是状态标记，不能当凭证
+        assertEquals("", ElectricProtocol.tokenFrom(json("{\"token\":\"1\"}")));
+    }
+
     @Test
     public void apiBaseHasNoTrailingSlash() {
         // 路径以 / 开头拼接，base 结尾不能有斜杠，否则变成 //

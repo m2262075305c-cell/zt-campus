@@ -56,6 +56,26 @@ public final class ElectricActivity extends Activity {
     private boolean busy;
     private String roomId = "";
 
+    /**
+     * 前台自动刷新间隔。
+     *
+     * <p>15 秒是权衡结果：电费余额本身就是分钟级变化的数据，再快只是白耗流量与电；
+     * 再慢（30 秒以上）用户盯着页面会觉得「没在刷新」。
+     */
+    private static final long REFRESH_INTERVAL_MS = 15_000L;
+    /** 最近一次成功刷新的时间，用于在卡片上标注数据新鲜度。 */
+    private long lastUpdatedAt;
+
+    /** 自动刷新心跳。只在有 token、且页面在前台时挂着。 */
+    private final Runnable refreshTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || session == null || !session.hasToken()) return;
+            refreshBalance(true);
+            ui.postDelayed(this, REFRESH_INTERVAL_MS);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -98,9 +118,35 @@ public final class ElectricActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (session != null && session.hasToken()) {
+            // 回到页面先补一次，别让用户盯着离开前的旧数字
+            refreshBalance(true);
+            startAutoRefresh();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        stopAutoRefresh();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        stopAutoRefresh();
         worker.shutdownNow();
         super.onDestroy();
+    }
+
+    private void startAutoRefresh() {
+        ui.removeCallbacks(refreshTicker);
+        ui.postDelayed(refreshTicker, REFRESH_INTERVAL_MS);
+    }
+
+    private void stopAutoRefresh() {
+        ui.removeCallbacks(refreshTicker);
     }
 
     // ==================================================================
@@ -117,6 +163,8 @@ public final class ElectricActivity extends Activity {
             content.addView(balanceCard(), cardParams());
             loadBalance();
             loadRecords();
+            // 有凭证就开始按 15 秒节拍自动刷新（离开页面会自动停）
+            startAutoRefresh();
             // 已授权时把自动读取也带上，两种数据互为参考
             content.addView(autoReadCard(), cardParams());
         }
@@ -233,8 +281,98 @@ public final class ElectricActivity extends Activity {
      * <p>用户只需：授权一次 → 平时怎么看电费就怎么看 → 回到本页就有数字。
      */
     private void renderNeedAuth() {
+        content.addView(bindCard(), cardParams());
         content.addView(primaryReadCard(), cardParams());
         content.addView(advancedCard(), cardParams());
+    }
+
+    /**
+     * 「绑定钉钉身份」卡片（未授权时的主入口）。
+     *
+     * <p><b>为什么这样做能得到实时数据</b>：{@code /ding/V4LoginByDingUserId}
+     * 只认「企业 + 用户」，不要求 authCode（2026-12-10 实测：假 corpId → 503 单位不存在，
+     * 真 corpId + 假 dingUserId → 500「该用户不存在企业中」）。所以只要一次性拿到
+     * corpId 与 dingUserId，就能反复换新 token——这是把「几小时就过期」变成
+     * 「绑定一次、长期自动刷新」的关键。
+     */
+    private View bindCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.bold(this, "绑定一次，之后自动刷新", 16, Ui.TEXT));
+        card.addView(Ui.caption(this,
+                "电费接口只认钉钉身份。把「组织 ID（corpId）」与「你的钉钉用户 ID（dingUserId）」"
+                        + "填一次，本应用就能自己换新凭证，每 15 秒刷新余额，不必再进钉钉看。"));
+
+        LinearLayout steps = Ui.linear(this, true);
+        steps.setPadding(0, Ui.dp(this, 10), 0, 0);
+        addStep(steps, 1, "手机连电脑，Chrome 打开 chrome://inspect");
+        addStep(steps, 2, "钉钉里打开电费页，回到 Chrome 点它的 inspect");
+        addStep(steps, 3, "控制台执行：copy(JSON.stringify({url: location.href, ls: {...localStorage}}))");
+        addStep(steps, 4, "把复制到的内容粘到下面，点「保存并连接」");
+        card.addView(steps);
+
+        EditText input = Ui.input(this, "粘贴链接或控制台输出，会自动提取两个 ID");
+        input.setSingleLine(false);
+        input.setMinLines(3);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        if (session.canAutoLogin()) {
+            input.setText("corpId=" + session.dingCorpId()
+                    + "\ndingUserId=" + session.dingUserId());
+        }
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputLp.topMargin = Ui.dp(this, 12);
+        card.addView(input, inputLp);
+
+        TextView save = Ui.button(this, "保存并连接");
+        save.setContentDescription("保存钉钉身份绑定并换取凭证");
+        save.setOnClickListener(v -> bindAndConnect(input.getText().toString()));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        saveLp.topMargin = Ui.dp(this, 12);
+        card.addView(save, saveLp);
+
+        card.addView(Ui.caption(this,
+                "这两个 ID 只用来换凭证，不含密码，也不能操作账户；卸载即清除。"
+                        + "换了手机或换了钉钉账号，重新绑一次即可。"));
+        return card;
+    }
+
+    /** 解析并保存绑定，然后立刻换一次凭证验证。 */
+    private void bindAndConnect(String raw) {
+        String corpId = ElectricDingTalkLink.extractCorpId(raw);
+        String dingUserId = ElectricDingTalkLink.extractDingUserId(raw);
+        if (corpId.isEmpty()) {
+            setStatus("没识别到 corpId（形如 ding + 32 位十六进制），请检查粘贴内容");
+            return;
+        }
+        if (dingUserId.isEmpty()) {
+            setStatus("没识别到 dingUserId，请把控制台整段输出粘进来");
+            return;
+        }
+        session.saveBinding(corpId, dingUserId);
+        setStatus("已保存绑定，正在换取凭证…");
+
+        worker.execute(() -> {
+            ElectricSession.Result<String> result = session.acquireToken();
+            ui.post(() -> {
+                if (result.ok) {
+                    setStatus("已连接，开始自动刷新");
+                    render();
+                    return;
+                }
+                setStatus("连接失败：" + result.message);
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("暂时连不上")
+                        .setMessage("服务端返回：" + result.message + "\n\n"
+                                + "常见原因：\n"
+                                + "1. dingUserId 不对（它跟钉钉账号绑定，不是学号/工号）\n"
+                                + "2. corpId 不是本校的组织 ID\n"
+                                + "3. 该账号没有开通数据校园权限\n\n"
+                                + "绑定信息已保留，改正后重新点「保存并连接」即可。")
+                        .setPositiveButton("知道了", null)
+                        .show();
+            });
+        });
     }
 
     /** 主入口：自动读取余额。 */
@@ -608,57 +746,113 @@ public final class ElectricActivity extends Activity {
     // 数据
     // ==================================================================
 
+    /** 手动触发一次刷新（按钮 / 进页面）。 */
     private void loadBalance() {
-        if (busy || roomId.isEmpty()) return;
+        refreshBalance(false);
+    }
+
+    /**
+     * 刷新余额。
+     *
+     * <p><b>自动续期</b>：token 过期（102/103）时，如果已经绑定了 corpId + dingUserId，
+     * 就先 {@link ElectricSession#acquireToken()} 换一张新的再重试一次。
+     * 这一步是「实时更新」能长期成立的关键——否则凭证几小时一过，页面就只剩报错。
+     *
+     * @param silent true 表示自动刷新（不打「正在查询」、失败不清空已有数据，避免每 15 秒闪一下）
+     */
+    private void refreshBalance(boolean silent) {
         if (!session.hasToken()) {
-            render();
+            if (!silent) render();
             return;
         }
+        if (roomId.isEmpty()) {
+            if (!silent) setStatus("请先填写房间号");
+            return;
+        }
+        if (busy) return;
         busy = true;
-        setStatus("正在查询余额…");
+        if (!silent) setStatus("正在查询余额…");
 
+        final String room = roomId;
         worker.execute(() -> {
-            ElectricSession.Result<ElectricBalance> result = session.balance(roomId);
-            ui.post(() -> {
-                busy = false;
-                LinearLayout holder = content.findViewById(BALANCE_HOLDER_ID);
-                if (holder == null) return;
-                holder.removeAllViews();
-
-                if (!result.ok) {
-                    setStatus(result.message);
-                    if (result.tokenExpired) {
-                        session.clear();
-                        render();
-                        return;
-                    }
-                    holder.addView(Ui.caption(this, "查询失败：" + result.message));
-                    return;
+            ElectricSession.Result<ElectricBalance> result = session.balance(room);
+            boolean relogged = false;
+            if (!result.ok && result.tokenExpired && session.canAutoLogin()) {
+                ElectricSession.Result<String> fresh = session.acquireToken();
+                if (fresh.ok) {
+                    relogged = true;
+                    result = session.balance(room);
                 }
-
-                ElectricBalance b = result.value;
-                setStatus("");
-                holder.addView(balanceRow("余额", b.balanceText() + " 元",
-                        b.isLow() ? Ui.PRIMARY : Ui.TEXT, 26));
-                holder.addView(balanceRow("剩余电量", b.batteryText() + " 度", Ui.TEXT, 15));
-                holder.addView(balanceRow("电价", b.rateText() + " 元/度", Ui.TEXT, 15));
-                if (!b.roomName.isEmpty()) {
-                    holder.addView(balanceRow("房间", b.roomName, Ui.MUTED, 14));
-                }
-                if (b.isLow()) {
-                    holder.addView(Ui.caption(this, "余额低于 10 元，建议及时充值。"));
-                }
-
-                TextView go = Ui.button(this, "去充值（官方页面）");
-                go.setOnClickListener(v -> openChargePage());
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = Ui.dp(this, 12);
-                holder.addView(go, lp);
-                holder.addView(Ui.caption(this,
-                        "充值在官方页面完成，本应用不参与支付。"));
-            });
+            }
+            final ElectricSession.Result<ElectricBalance> outcome = result;
+            final boolean didRelogin = relogged;
+            ui.post(() -> applyBalance(outcome, didRelogin, silent));
         });
+    }
+
+    private void applyBalance(ElectricSession.Result<ElectricBalance> result,
+                              boolean didRelogin, boolean silent) {
+        busy = false;
+        LinearLayout holder = content.findViewById(BALANCE_HOLDER_ID);
+        if (holder == null) return;
+
+        if (!result.ok) {
+            if (result.tokenExpired) {
+                // 续期也失败了：清掉坏 token，退回绑定页；绑定信息保留，重新绑一次即可
+                session.clear();
+                setStatus("凭证已失效，且自动续期失败，请重新绑定钉钉身份");
+                render();
+                return;
+            }
+            setStatus((silent ? "自动刷新失败：" : "") + result.message);
+            if (holder.getChildCount() == 0) {
+                holder.addView(Ui.caption(this, "查询失败：" + result.message));
+            }
+            // 保留上一次成功的数据，右上角的时间戳会告诉用户它有多旧
+            return;
+        }
+
+        ElectricBalance b = result.value;
+        lastUpdatedAt = System.currentTimeMillis();
+        if (!silent || didRelogin) setStatus(didRelogin ? "凭证已自动续期" : "");
+
+        holder.removeAllViews();
+        holder.addView(balanceRow("余额", b.balanceText() + " 元",
+                b.isLow() ? Ui.PRIMARY : Ui.TEXT, 26));
+        holder.addView(balanceRow("剩余电量", b.batteryText() + " 度", Ui.TEXT, 15));
+        holder.addView(balanceRow("电价", b.rateText() + " 元/度", Ui.TEXT, 15));
+        if (!b.roomName.isEmpty()) {
+            holder.addView(balanceRow("房间", b.roomName, Ui.MUTED, 14));
+        }
+        if (b.isLow()) {
+            holder.addView(Ui.caption(this, "余额低于 10 元，建议及时充值。"));
+        }
+        holder.addView(Ui.caption(this,
+                "上次更新 " + clockText(lastUpdatedAt)
+                        + " · 每 " + (REFRESH_INTERVAL_MS / 1000) + " 秒自动刷新"));
+
+        TextView go = Ui.button(this, "去充值（官方页面）");
+        go.setOnClickListener(v -> openChargePage());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        holder.addView(go, lp);
+
+        TextView now = Ui.outlineButton(this, "立即刷新");
+        now.setOnClickListener(v -> refreshBalance(false));
+        LinearLayout.LayoutParams nowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nowLp.topMargin = Ui.dp(this, 8);
+        holder.addView(now, nowLp);
+
+        holder.addView(Ui.caption(this, "充值在官方页面完成，本应用不参与支付。"));
+    }
+
+    /** 时间戳文案，只到秒——用户要看的是「刚才是刚才」。 */
+    private static String clockText(long at) {
+        if (at <= 0) return "—";
+        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.CHINA)
+                .format(new java.util.Date(at));
     }
 
     private View balanceRow(String label, String value, int color, int sizeSp) {
