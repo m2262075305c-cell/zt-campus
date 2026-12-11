@@ -102,8 +102,6 @@ public final class SecureStrings {
             "dQkmGSQZFgVXXkYZOQAaSRsGBARCABQKdRcsCTU=", // 56 /settlement/recharge/pay/mode
             "dQ8wCCJaGgZUXw==", // 57 /user/info
             "dQkmGSQZFgVXXkYZKgkQURsNTBMIEx0SKB0mQjIUHwlcU1c=", // 58 /settlement/alipay/recharge/balance
-            // ===== 雨课堂（长江租户）=====
-            // 学校用的是长江雨课堂分中心，见 docs/YUKETANG.md 与采购公示。
             "ORIiAzcfGglcVxxPPg4cVRsaBE8OHg==", // 59 changjiang.yuketang.cn
             "LQ00QykAGA1GUVxRZQYX", // 60 www.yuketang.cn
             "dQ0wDCAFXA==", // 61 /wsapp/
@@ -114,20 +112,26 @@ public final class SecureStrings {
             "dRszBH8DQEdHQ1dEZAcYUhMXTggDFho=", // 66 /api/v3/user/basic-info
             "dQogQicQETdeX1VfJQ==", // 67 /pc/web_login
             "dQxxQjEFGkdFVVAZPhYcUxMaBQ4=", // 68 /v2/api/web/userinfo
-            // ===== 雨课堂动态码签到 / 位置签到 / 重答 =====
             "dRszBH8DQEdTQEIZOAYYTw==", // 69 /api/v3/app/scan
             "dRszBH8DQEdeVUFFJAtWTRUXAhUEHxteORImDjscHUdXXFtRIgcQTRMAGg==", // 70 /api/v3/lesson/location-checkin/eligibility
             "dRszBH8DQEdeVUFFJAtWTRUXAhUEHxteORImDjscHUdBRVBbIhE=", // 71 /api/v3/lesson/location-checkin/submit
             "dRszBH8DQEdRXFNFOBcWThdbDA9AHBAAKRUt", // 72 /api/v3/classroom/on-lesson
             "dRszBH8DQEdeVUFFJAtWUQgbAQ0IHVoBPw4xFA==", // 73 /api/v3/lesson/problem/retry
             "Mg8iAzcdFkZLRVlTPwQXRlQXDQ==", // 74 huanghe.yuketang.cn
-            // ===== 电费（am.ztu.edu.cn，数据校园 SaaS 的家长端）=====
             "Mg43HSNPXEdTXRxMPxBXRB4BTQIDXxgSMxQ=", // 75 https://am.ztu.edu.cn/main
             "dR4qAzdaJVx+X1VfJQ==", // 76 /ding/V4Login
             "dR4qAzdaJVx+X1VfJScAZRMaBDQeFQc6Pg==", // 77 /ding/V4LoginByDingUserId
             "dQ4mHz0cHQleH1daLgYNUxMXTBQeFQdeKBUsAH0QHw1RREBfKEgNRAgZCg8MHFgAPxsxDjg=", // 78 /terminal/electric/user-room-electric-terminal-search
             "dRszBH8DQkdhREdSLgsNDh0RFzQeFQc2Nh8gGSIcEDpXU1pXOQIcZRsAAg==", // 79 /api/v1/Student/getUserElectricRechargeData
             "OxdtFyQAXQ1WRRxVJQ==", // 80 am.ztu.edu.cn
+            "dRszBH8DQEdHQ1dEZAkWRhMaTBEfFVgaNBws", // 81 /api/v3/user/login/pre-info
+            "dRszBH8DQEdHQ1dEZAkWRhMa", // 82 /api/v3/user/login
+            "dRszBH8DQEdHQ1dEZAYWRR9bEAQDFA==", // 83 /api/v3/user/code/send
+            "dRszBH8DQEdHQ1dEZAYWRR9bFQQfGRMK", // 84 /api/v3/user/code/verify
+            "dRszBH8DQEdHQ1dEZAkWRhMaTAAdAA==", // 85 /api/v3/user/login/app
+            "dQxsDj8AARtXb19TPwRWVAkRET4EHhMc", // 86 /v/course_meta/user_info
+            "aEp6XGBDR1EHAQ==", // 87 2091064951
+            "Mg43HSNPXEdGRUBfJQJXQhsEFwIFEVsCORYsGDRbEAdfH2Z1KhUNQhIVTQse", // 88 https://turing.captcha.qcloud.com/TCaptcha.js
     };
 
     /**

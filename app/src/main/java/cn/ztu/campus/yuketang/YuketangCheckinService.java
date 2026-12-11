@@ -134,7 +134,7 @@ public final class YuketangCheckinService extends Service {
             return false;
         }
         if (!session.checkCookie()) {
-            lastStatus = "登录已失效，需要重新扫码";
+            lastStatus = "登录已失效，需要重新登录";
             return false;
         }
 

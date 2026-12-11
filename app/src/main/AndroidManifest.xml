@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- 1.9.18：扫码绑定热水设备，以及蓝牙发现附近设备 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Android 9 及以下保存登录二维码到系统相册；Android 10+ 走 MediaStore 无需权限。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -53,6 +56,10 @@
             android:name=".ui.YuketangActivity"
             android:exported="false"
             android:label="雨课堂" />
+        <activity
+            android:name=".ui.YuketangCaptchaActivity"
+            android:exported="false"
+            android:label="雨课堂安全验证" />
         <activity
             android:name=".ui.ElectricActivity"
             android:exported="false"

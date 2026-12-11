@@ -87,12 +87,8 @@ public class HotWaterActivity extends Activity {
         header.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 8));
         LinearLayout headerActions = Ui.linear(this, false);
         headerActions.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = Ui.bold(this, "‹", 30, Ui.PRIMARY);
-        back.setGravity(Gravity.CENTER);
-        back.setContentDescription("返回");
-        back.setBackground(Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 38 : 18), 22));
-        back.setOnClickListener(v -> onBackPressed());
-        headerActions.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        ImageView back = Ui.backButton(this, this::onBackPressed);
+        headerActions.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
         headerActions.addView(Ui.space(this, 1), new LinearLayout.LayoutParams(0, 1, 1));
         ImageView messages = circleButton(cn.ztu.campus.R.drawable.ic_hotwater_bell, "消息通知", false);
         messages.setOnClickListener(v -> showMessages());

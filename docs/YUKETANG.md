@@ -1,7 +1,7 @@
-# 雨课堂接入（1.9.28）
+# 雨课堂接入（1.9.39）
 
-> 2026-12-09。本文档记录接入依据、协议要点与刻意不做的部分。
-> 结论先说：**登录与课堂列表在本轮已实测打通（真实拿到微信二维码）；签到、答题、课堂 WebSocket 未用真实账号验证。**
+> 初次接入于 2026-12-09，登录流程于 2026-12-11 更新。
+> 结论先说：**二维码获取与保存、三种登录入口及腾讯安全验证页已实测；真实账号的登录确认、课堂列表、签到、答题和课堂 WebSocket 仍需账号本人验证。**
 
 ---
 
@@ -36,29 +36,38 @@
 
 1. **不能靠 HTTP 状态码判断成功**。`/api/v3/*` 鉴权失败也是 200，
    必须看 body 的 `code`。→ `YuketangHttp.Response.isBusinessOk()`
-2. **换 cookie 后必须显式校验 `sessionid` 是否真的出现**。`/pc/web_login`
-   失败时返回 HTML 不报错。→ `YuketangSession.completeLogin()` 里的
-   `TextUtils.isEmpty(http.cookies().get("sessionid"))` 早退
+2. **换 cookie 后必须显式校验 `sessionid` 是否真的出现**。旧网页接口失败时可能返回
+   HTML 而不报错，App 接口也可能只返回业务成功。当前所有登录成功分支都在
+   `YuketangSession.finishLogin()` 统一检查 `sessionid`，不能只相信 HTTP 状态码。
 
 ---
 
 ## 三、协议清单
 
-### 登录（只能扫码）
+### 登录（2026-12-11 更新）
 
 ```
-WS  wss://{domain}/wsapp/
-  →  {"op":"requestlogin","role":"web","version":1.4,"type":"qrcode","from":"web"}
-  ←  {"ticket":"https://mp.weixin.qq.com/...","expire_seconds":60,"loginid":"..."}
-  ←  {"UserID":123,"Auth":"..."}        // 用户扫码确认后同一条连接推回
-POST /pc/web_login  {"UserID":..,"Auth":..}  → Set-Cookie
+GET  /api/v3/user/login/pre-info
+  ← data.{qrImage,qrContent,token}
+POST /api/v3/user/login {"token":"..."}       // 长轮询，扫码确认后写 sessionid
+
+POST /api/v3/user/code/send                   // 手机验证码发码
+POST /api/v3/user/code/verify                 // 先校验短信验证码
+POST /api/v3/user/login/app                   // type=1 手机密码 / 2 邮箱密码 / 3 短信验证码
+GET  /v/course_meta/user_info                 // App 用户信息
 ```
 
-`version` 必须是浮点 `1.4`，写字符串服务端不认。
-二维码 60 秒过期，过期要重新申请。
+App 登录请求带 `x-client=app`、`xtbz=ykt` 等雨课堂 Android 请求头。
+发送短信验证码和密码登录需要腾讯安全验证的 `ticket/rand`；验证码登录先调
+`code/verify`，再调 `login/app`。密码、验证码和验证票据都不落盘，只有会话 Cookie
+通过 `SecurePrefs` 保存。
 
-**没有账号密码登录**：旧版 `/pc/login/verify_pwd_login/` 在长江租户返回 HTML。
+**纠正旧结论**：此前只测试了旧版 `/pc/login/verify_pwd_login/`，该网页接口返回 HTML
+并不能证明 App 登录不可用。参考项目的 `RCLoginApi` 使用上述独立 App 协议。
 **没有 CAS 打通**：雨课堂不接受学校 CAS ticket。
+
+二维码有效期约 60 秒。用户可主动把已下载的二维码原图保存到系统相册，功能不依赖
+截屏；保存行为不关闭 `FLAG_SECURE`，也不读取相册已有内容。
 
 ### 课堂
 
@@ -206,13 +215,17 @@ wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
 ## 六、安全处理
 
 1. **`FLAG_SECURE`**：本页显示登录二维码（等同凭证）与个人课程信息，禁止截屏录屏。
-   没有为了调试而关闭。
+   独立安全验证页与二维码对话框同样设置，没有为了调试而关闭。
 2. **域名进 `SecureStrings`**：新增索引 59~68，走既有的 XOR+Base64 常量池，
    `strings classes.dex` 捞不到 `changjiang.yuketang.cn` 与各接口路径。
 3. **cookie 走 `SecurePrefs`**：与 sessionKey 同等待遇，Android Keystore 加密后落盘，
    不是明文 XML。
 4. **二维码图片请求不带 cookie**：`downloadBitmap()` 单独开连接，不附带雨课堂 cookie，
    避免把登录态发给微信域名。
+5. **账号密码只用于当次请求**：登录表单不把密码、短信验证码、腾讯验证票据写入
+   SharedPreferences 或日志；独立验证页只通过 ActivityResult 把票据交回登录页。
+6. **相册只写不读**：Android 10+ 通过 MediaStore 保存到 `Pictures/昭院通`，无需存储
+   权限；Android 8/9 只在用户点击保存时申请 `WRITE_EXTERNAL_STORAGE`。
 
 ---
 
@@ -221,16 +234,18 @@ wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
 ### 已验证
 
 - [x] `wss://changjiang.yuketang.cn/wsapp/` 握手 101
-- [x] `requestlogin` 返回真实微信二维码直链（本轮实测）
-- [x] 各接口鉴权行为（200 + code 50000 / 401 / HTML）本轮实测
+- [x] 旧 `requestlogin` 与当前 App `pre-info` 均能返回真实微信二维码
+- [x] 各接口鉴权行为（200 + code 50000 / 401 / HTML）已实测
 - [x] 雨课堂模块 JVM 编译通过（`javac` exit=0）
 - [x] 全量 Gradle 编译通过
-- [x] 单测 212 项通过（未新增失败）
+- [x] 单测 305 项通过（未新增失败）
 - [x] MuMu 覆盖安装，`firstInstallTime` 未变
+- [x] 登录二维码作为 430×430 PNG 保存到系统 `Pictures/昭院通`
+- [x] 密码、短信入口可加载真实腾讯安全验证，取消后回到原表单
 
 ### 未验证（需要真实账号，本轮未做）
 
-- [ ] 扫码后 `/pc/web_login` 是否真的返回 `sessionid`（**未用真实密码或微信扫码登录**）
+- [ ] 扫码确认、密码和短信登录是否最终建立有效会话（**未使用真实账号登录**）
 - [ ] 签到写操作是否成功（**未实际提交签到**）
 - [ ] 课堂 WebSocket 收到 `unlockproblem` 的实际时序
 - [ ] 答题提交是否被接受（**未提交任何答案**）
@@ -245,8 +260,8 @@ wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
 1. **协议随时会变**。雨课堂没有版本化 API 契约。参考项目记录过
    「2024.10 服务端修复了网页端返回答案的 feature，答案提示功能直接失效」。
    → 所有调用按「失败可降级」写：失败时 UI 显示明确原因，不崩、不显示假数据。
-2. **扫码体验是死结**。用户必须掏出微信扫。因为二维码是公众号二维码，
-   不是 OAuth 授权链接，App 内无法直接唤起微信授权。
-   → 缓解：cookie 有效期内不用重复扫；过期前提示。
+2. **扫码仍需微信确认**。二维码不是 OAuth 授权链接，App 内无法直接唤起微信授权。
+   → 缓解：可一键保存二维码原图，再在微信「扫一扫」中从相册识别；cookie 有效期内
+   不用重复扫。保存不关闭截屏保护。
 3. **`Set-Auth` 会刷新**。调用方必须每次用最新的，本工程把 `lesson.authorization`
    作为可变字段持续覆盖。

@@ -14,6 +14,8 @@ public final class QrTicket {
     public String qrcode = "";
     /** 服务端登录 id，同一二维码多端轮询时可用来对账 */
     public String loginId = "";
+    /** App 扫码登录长轮询令牌，仅存于内存。 */
+    public String token = "";
     /** 有效期秒数，默认 60 */
     public int expireSeconds = YuketangProtocol.QR_EXPIRE_SECONDS;
     public String error;

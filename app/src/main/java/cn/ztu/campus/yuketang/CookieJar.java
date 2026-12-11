@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 雨课堂侧的 Cookie 容器。
  *
- * <p>雨课堂是独立于学校统一身份认证的微信扫码体系，登录态就是一组 cookie
+ * <p>雨课堂独立于学校统一身份认证，支持扫码、短信验证码和账号密码登录，登录态是一组 cookie
  * （关键项 {@code sessionid}、{@code csrftoken}），有效期约 2 天。
  *
  * <p>持久化格式沿用「{@code k=v; k=v}」单行字符串，便于塞进 SecurePrefs 加密存盘。

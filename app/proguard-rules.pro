@@ -55,6 +55,13 @@
 -keep,allowoptimization class cn.ztu.campus.ui.YuketangActivity {
     public <init>(...);
 }
+# WebView 安全验证通过 @JavascriptInterface 回调，方法名不能因 R8 混淆而失效。
+-keep,allowoptimization class cn.ztu.campus.ui.YuketangCaptchaActivity {
+    public <init>(...);
+}
+-keepclassmembers class cn.ztu.campus.ui.YuketangCaptchaActivity$CaptchaBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
 # ---- 自定义 View：由 Framework 按构造签名实例化（充气/恢复状态路径）----
 # GlassDrawable 是 Drawable，不走 XML 充气，但保住构造避免边角问题。

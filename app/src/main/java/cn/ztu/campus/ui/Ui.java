@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ArrayAdapter;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.Spinner;
@@ -497,15 +498,36 @@ public final class Ui {
         return bold(c, value, 20, TEXT);
     }
 
+    /**
+     * 全局返回按钮：原生矢量箭头、圆形材质与涟漪反馈，避免不同页面各画一套。
+     * 实际尺寸保持 48dp，图标留有足够内边距，小屏上也好点。
+     */
+    public static ImageView backButton(Context c, Runnable back) {
+        return backButton(c, back, false);
+    }
+
+    /** inverse=true 用于登录页等品牌渐变背景。 */
+    public static ImageView backButton(Context c, Runnable back, boolean inverse) {
+        ImageView button = new ImageView(c);
+        button.setImageResource(cn.ztu.campus.R.drawable.ic_back_arrow);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setColorFilter(inverse ? WHITE : PRIMARY);
+        button.setPadding(dp(c, 13), dp(c, 13), dp(c, 13), dp(c, 13));
+        int fill = inverse ? withAlpha(WHITE, 26) : withAlpha(SURFACE, isDark() ? 170 : 238);
+        int stroke = inverse ? withAlpha(WHITE, 72) : withAlpha(PRIMARY, isDark() ? 72 : 34);
+        button.setBackground(round(c, fill, 24, stroke, 1));
+        button.setElevation(dp(c, inverse || isDark() ? 0 : 1));
+        button.setContentDescription("返回");
+        button.setOnClickListener(v -> back.run());
+        selectable(button);
+        return button;
+    }
+
     /** 子页面统一顶栏：清晰的返回入口、48dp 触控区与无障碍说明。 */
     public static LinearLayout topBar(Context c, String value, Runnable back) {
         LinearLayout bar = linear(c, false);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView button = bold(c, "‹", 30, PRIMARY);
-        button.setGravity(Gravity.CENTER);
-        button.setContentDescription("返回");
-        button.setBackground(round(c, withAlpha(PRIMARY, isDark() ? 32 : 18), 16));
-        button.setOnClickListener(v -> back.run());
+        ImageView button = backButton(c, back);
         bar.addView(button, new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         TextView title = title(c, value);
         title.setPadding(dp(c, 14), 0, 0, 0);

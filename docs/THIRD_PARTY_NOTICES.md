@@ -48,12 +48,15 @@ Canvas 独立实现几何边缘带与渐变高光，未引入 React、WebView �
 
 这些参考不构成代码复制。当前未将上述项目的代码、图片、图标、字体或品牌资源打包进应用。
 
-## 雨课堂协议参考声明（1.9.28~1.9.30）
+## 雨课堂协议参考声明（1.9.28 起）
 
 雨课堂相关功能参考了以下开源项目的**协议实现**，用于确认端点、请求头、载荷字段与错误码：
 
 - `AneryCoft/course_helper` 1.2.6（GPL v3）—— 仅参考其雨课堂部分：
   `lib/api/course.dart`、`lib/pages/presentation/`、`lib/models/presentation.dart`。
+  2026-12-11 另核对了 `lib/api/login.dart`、`lib/api/api_service.dart` 与
+  `lib/pages/login.dart`，用于确认扫码长轮询、验证码/密码 App 登录端点、请求头及
+  腾讯安全验证参数。
   该项目的学习通（超星）部分 `lib/api/sign_in.dart` 与 `lib/pages/actives/sign_in/`
   与本项目无关，未参考。
 - `dvdsanyi/Yuketang-Helper-Web`（上游声明 MIT）—— 用于确认签到载荷结构。
@@ -69,6 +72,9 @@ Canvas 独立实现几何边缘带与渐变高光，未引入 React、WebView �
 因此本项目代码为独立实现，不构成 GPL v3 意义上的衍生作品，本项目自身许可证不变。
 
 当前未将上述项目的代码、图片、图标、字体或品牌资源打包进应用。
+
+腾讯安全验证页面按其 Web 接入协议加载 `https://turing.captcha.qcloud.com/TCaptcha.js`，
+仅在用户主动使用雨课堂验证码或密码登录时访问，不随应用打包腾讯 SDK。
 ## 后续维护要求
 
 如果未来增加 Retrofit、Room、Glide、Material Components、课程解析器等依赖，需要在本文件补充：组件名、版本、来源、许可证与完整许可证文本，并检查各许可证之间的兼容性。

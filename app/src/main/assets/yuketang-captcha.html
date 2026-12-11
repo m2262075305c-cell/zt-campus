@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
+    <style>
+        html, body { margin: 0; padding: 0; min-height: 100%; background: #fff; }
+    </style>
+    <script src="https://turing.captcha.qcloud.com/TCaptcha.js"></script>
+</head>
+<body>
+<script>
+    window._verify = function (appId) {
+        function done(result) {
+            window.YuketangCaptcha.onResult(JSON.stringify(result || {ret: -1}));
+        }
+        try {
+            var captcha = new TencentCaptcha(appId, done, {});
+            captcha.show();
+        } catch (error) {
+            done({ret: -1, errorMessage: "captcha_init_failed"});
+        }
+    };
+</script>
+</body>
+</html>

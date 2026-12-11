@@ -84,6 +84,39 @@ STRINGS = [
     "/settlement/recharge/pay/mode",                 # 56 支付方式
     "/user/info",                                    # 57 用户信息
     "/settlement/alipay/recharge/balance",           # 58 创建支付宝充值订单
+    # ---- 雨课堂（长江租户）----
+    "changjiang.yuketang.cn",                        # 59 长江雨课堂
+    "www.yuketang.cn",                               # 60 通用雨课堂
+    "/wsapp/",                                       # 61 课堂 WebSocket
+    "/api/v3/lesson/checkin",                        # 62 签到
+    "/api/v3/classroom/on-lesson-upcoming-exam",     # 63 课堂列表
+    "/api/v3/lesson/presentation/fetch",             # 64 课件
+    "/api/v3/lesson/problem/answer",                 # 65 答题
+    "/api/v3/user/basic-info",                       # 66 登录状态
+    "/pc/web_login",                                 # 67 旧网页扫码换会话
+    "/v2/api/web/userinfo",                          # 68 网页用户信息
+    "/api/v3/app/scan",                              # 69 动态码换取课堂号
+    "/api/v3/lesson/location-checkin/eligibility",   # 70 位置签到资格
+    "/api/v3/lesson/location-checkin/submit",        # 71 位置签到
+    "/api/v3/classroom/on-lesson",                   # 72 在上的课
+    "/api/v3/lesson/problem/retry",                  # 73 重答
+    "huanghe.yuketang.cn",                           # 74 黄河雨课堂
+    # ---- 电费 ----
+    "https://am.ztu.edu.cn/main",                    # 75 数据校园
+    "/ding/V4Login",                                 # 76 钉钉登录
+    "/ding/V4LoginByDingUserId",                     # 77 钉钉用户登录
+    "/terminal/electric/user-room-electric-terminal-search", # 78 房间终端
+    "/api/v1/Student/getUserElectricRechargeData",   # 79 电费数据
+    "am.ztu.edu.cn",                                 # 80 数据校园主机
+    # ---- 雨课堂 App 登录与相册二维码（只许追加）----
+    "/api/v3/user/login/pre-info",                   # 81 App 登录二维码
+    "/api/v3/user/login",                            # 82 扫码长轮询
+    "/api/v3/user/code/send",                        # 83 发送短信验证码
+    "/api/v3/user/code/verify",                      # 84 校验短信验证码
+    "/api/v3/user/login/app",                        # 85 密码/验证码 App 登录
+    "/v/course_meta/user_info",                      # 86 App 用户信息
+    "2091064951",                                    # 87 雨课堂腾讯安全验证 AppID
+    "https://turing.captcha.qcloud.com/TCaptcha.js", # 88 腾讯安全验证 JS
 ]
 
 

@@ -7,9 +7,9 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import cn.ztu.campus.data.SecurePrefs;
 import cn.ztu.campus.security.SecureStrings;
@@ -21,12 +21,11 @@ import cn.ztu.campus.security.SecureStrings;
  * 依据：学校 2026-05 的单一来源采购公示写明「仅北京慕华信息科技有限公司可满足」，
  * 教务处网络教学质量报告写明「启动了长江雨课堂分中心」。
  *
- * <p><b>登录只能扫码</b>：雨课堂没有可用的账号密码接口（旧版
- * {@code /pc/login/verify_pwd_login/} 在长江租户返回 HTML），也没有接受学校 CAS ticket 的入口。
- * 所以登录链路固定为：WebSocket 申请二维码 → 用户微信扫码 → 同连接推回 UserID+Auth →
- * {@code POST /pc/web_login} 换 cookie。
+ * <p><b>三种登录</b>：微信扫码、手机验证码、手机号/邮箱密码。后两种走雨课堂
+ * Android App 的 {@code /api/v3/user/login/app}，不是旧版网页密码接口；发送验证码和
+ * 密码登录前必须由用户完成腾讯安全验证。学校 CAS 与雨课堂仍是两套独立账号体系。
  *
- * <p><b>cookie 有效期约 2 天</b>，过期后必须重新扫码。所有业务调用前应先
+ * <p><b>cookie 有效期约 2 天</b>，过期后必须重新登录。所有业务调用前应先
  * {@link #checkCookie()}，失败时引导重新登录而不是让页面显示空数据。
  */
 public final class YuketangSession {
@@ -36,6 +35,7 @@ public final class YuketangSession {
     private static final String K_DOMAIN = "domain";
     private static final String K_USER = "userName";
     private static final String K_SAVED_AT = "savedAt";
+    private static final String K_DEVICE_ID = "deviceId";
 
     private final Context context;
     private final SecurePrefs prefs;
@@ -107,96 +107,137 @@ public final class YuketangSession {
     // 登录
     // ==================================================================
 
-    /**
-     * 申请登录二维码。返回 {@link QrTicket}，其中 {@code ticket} 是图片直链，
-     * 直接交给 UI 加载即可（微信的 showqrcode 接口）。
-     *
-     * <p>二维码 {@code expire_seconds} 秒后失效，失效后要重新申请。
-     */
+    /** 申请 App 登录二维码。图片直链与长轮询 token 均由雨课堂返回。 */
     public QrTicket requestQrCode() {
-        final QrTicket result = new QrTicket();
-        final Object lock = new Object();
-        final boolean[] done = {false};
-        // 匿名 Listener 需要引用 socket 才能发 hello，而 socket 又要用 Listener 构造，
-        // 用一元数组打破这个先后依赖。
-        final MiniWebSocket[] holder = new MiniWebSocket[1];
-
-        URI uri = URI.create("wss://" + http.domain() + SecureStrings.s(61));
-        final MiniWebSocket socket = new MiniWebSocket(uri, new MiniWebSocket.Listener() {
-            @Override
-            public void onOpen() {
-                JSONObject hello = new JSONObject();
-                try {
-                    hello.put("op", "requestlogin");
-                    hello.put("role", "web");
-                    hello.put("version", 1.4);
-                    hello.put("type", "qrcode");
-                    hello.put("from", "web");
-                } catch (Exception ignored) {
-                    return;
-                }
-                try {
-                    MiniWebSocket ws = holder[0];
-                    if (ws == null) throw new IllegalStateException("socket 未就绪");
-                    ws.sendText(hello.toString());
-                } catch (Exception exc) {
-                    result.error = "发送登录请求失败";
-                    signal(lock, done);
-                }
-            }
-
-            @Override
-            public void onMessage(String text) {
-                try {
-                    JSONObject msg = new JSONObject(text);
-                    if (msg.has("ticket")) {
-                        result.ticket = msg.optString("ticket", "");
-                        result.qrcode = msg.optString("qrcode", "");
-                        result.loginId = msg.optString("loginid", "");
-                        result.expireSeconds = msg.optInt("expire_seconds",
-                                YuketangProtocol.QR_EXPIRE_SECONDS);
-                        result.ok = !result.ticket.isEmpty();
-                        if (!result.ok) result.error = "服务端未返回二维码";
-                    } else {
-                        result.error = "二维码响应格式异常";
-                    }
-                } catch (Exception exc) {
-                    result.error = "二维码响应解析失败";
-                }
-                signal(lock, done);
-            }
-
-            @Override
-            public void onClosed(int code, String reason) {
-                if (!result.ok && result.error == null) {
-                    result.error = "连接已关闭" + (reason == null || reason.isEmpty() ? "" : "：" + reason);
-                }
-                signal(lock, done);
-            }
-        });
-
-        holder[0] = socket;
-        try {
-            socket.connect();
-            synchronized (lock) {
-                if (!done[0]) lock.wait(12000);
-            }
-        } catch (Exception exc) {
-            result.error = "连接失败：" + exc.getClass().getSimpleName();
-        } finally {
-            socket.close();
+        QrTicket result = new QrTicket();
+        YuketangHttp.Response response = http.getApp(SecureStrings.s(81), deviceId());
+        JSONObject data = response.dataObject();
+        if (response.isBusinessOk() && data != null) {
+            result.ticket = data.optString("qrImage", "");
+            result.qrcode = data.optString("qrContent", "");
+            result.token = data.optString("token", "");
+            result.ok = !result.ticket.isEmpty() && !result.token.isEmpty();
+            if (!result.ok) result.error = "服务端未返回完整二维码信息";
+        } else {
+            result.error = responseMessage(response, "获取二维码失败");
         }
-
-        if (!result.ok && result.error == null) result.error = "获取二维码超时";
         return result;
     }
 
-    private static void signal(Object lock, boolean[] done) {
-        synchronized (lock) {
-            if (done[0]) return;
-            done[0] = true;
-            lock.notifyAll();
+    /** 等待用户扫码确认；该接口通常约 30 秒后返回，超时可用同一 token 再试。 */
+    public AuthResult waitForQrLogin(String token) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("token", token == null ? "" : token);
+        } catch (Exception exc) {
+            return failed("构造扫码登录请求失败");
         }
+        YuketangHttp.Response response = http.postApp(SecureStrings.s(82), body,
+                deviceId(), 35000);
+        return finishLogin(response);
+    }
+
+    /** 发送短信验证码。ticket/rand 是用户刚刚完成腾讯安全验证的凭证。 */
+    public AuthResult sendSmsCode(String phone, String ticket, String rand) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("phoneNumber", phone == null ? "" : phone.trim());
+            body.put("email", "");
+            body.put("ticket", ticket == null ? "" : ticket);
+            body.put("rand", rand == null ? "" : rand);
+        } catch (Exception exc) {
+            return failed("构造验证码请求失败");
+        }
+        return authResult(http.postApp(SecureStrings.s(83), body, deviceId()));
+    }
+
+    public AuthResult loginWithSms(String phone, String code, String ticket, String rand) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("phoneNumber", phone == null ? "" : phone.trim());
+            body.put("email", "");
+            body.put("code", code == null ? "" : code.trim());
+        } catch (Exception exc) {
+            return failed("构造验证码校验请求失败");
+        }
+        AuthResult verified = authResult(http.postApp(SecureStrings.s(84), body, deviceId()));
+        if (!verified.ok) {
+            if (verified.message.isEmpty()) verified.message = "验证码校验失败";
+            return verified;
+        }
+        return loginApp(3, phone, code, ticket, rand);
+    }
+
+    public AuthResult loginWithPassword(String account, String password,
+                                        String ticket, String rand) {
+        return loginApp(YuketangLoginPolicy.passwordLoginType(account),
+                account, password, ticket, rand);
+    }
+
+    private AuthResult loginApp(int type, String account, String secret,
+                                String ticket, String rand) {
+        JSONObject body = new JSONObject();
+        try {
+            String user = account == null ? "" : account.trim();
+            body.put("type", type);
+            body.put("phoneNumber", type == 2 ? "" : user);
+            body.put("password", type == 3 ? "" : (secret == null ? "" : secret));
+            body.put("email", type == 2 ? user : "");
+            body.put("code", type == 3 ? (secret == null ? "" : secret.trim()) : "");
+            body.put("pushDeviceId", deviceId());
+            body.put("ticket", ticket == null ? "" : ticket);
+            body.put("rand", rand == null ? "" : rand);
+        } catch (Exception exc) {
+            return failed("构造登录请求失败");
+        }
+        return finishLogin(http.postApp(SecureStrings.s(85), body, deviceId()));
+    }
+
+    private AuthResult finishLogin(YuketangHttp.Response response) {
+        AuthResult result = authResult(response);
+        if (!result.ok) return result;
+        if (TextUtils.isEmpty(http.cookies().get("sessionid"))) {
+            result.ok = false;
+            result.message = "登录已验证，但服务端未建立会话，请重试";
+            return result;
+        }
+        fetchUserName();
+        save();
+        result.message = "";
+        return result;
+    }
+
+    private static AuthResult authResult(YuketangHttp.Response response) {
+        AuthResult result = new AuthResult();
+        result.status = response.status;
+        result.code = response.json == null ? -1 : response.json.optInt("code", -1);
+        result.ok = response.isBusinessOk();
+        if (!result.ok) result.message = responseMessage(response, "操作失败");
+        return result;
+    }
+
+    private static AuthResult failed(String message) {
+        AuthResult result = new AuthResult();
+        result.message = message;
+        return result;
+    }
+
+    private static String responseMessage(YuketangHttp.Response response, String fallback) {
+        if (response == null) return fallback;
+        String message = response.message();
+        if (!message.isEmpty()) return message;
+        if (response.status < 0) return "网络连接失败，请检查网络后重试";
+        if (response.status >= 400) return "服务暂时不可用（HTTP " + response.status + "）";
+        return fallback;
+    }
+
+    private String deviceId() {
+        SharedPreferences raw = prefs.raw();
+        String value = raw.getString(K_DEVICE_ID, "");
+        if (value != null && value.matches("^[0-9a-f]{32}$")) return value;
+        value = UUID.randomUUID().toString().replace("-", "");
+        raw.edit().putString(K_DEVICE_ID, value).apply();
+        return value;
     }
 
     /**
@@ -244,7 +285,29 @@ public final class YuketangSession {
                 }
             }
         }
+        JSONObject appData = response.dataObject();
+        JSONObject profile = appData == null ? null : appData.optJSONObject("user_profile");
+        if (profile == null) {
+            response = http.getApp(SecureStrings.s(86), deviceId());
+            appData = response.dataObject();
+            profile = appData == null ? null : appData.optJSONObject("user_profile");
+        }
+        if (profile != null) {
+            String name = profile.optString("name", "");
+            if (!name.isEmpty() && !"null".equals(name)) {
+                userName = name;
+                return true;
+            }
+        }
         return false;
+    }
+
+    /** 登录、发码与扫码等待的统一结果；不包含密码、验证码或安全验证票据。 */
+    public static final class AuthResult {
+        public boolean ok;
+        public int code = -1;
+        public int status;
+        public String message = "";
     }
 
     /** cookie 是否仍有效。依据 {@code /api/v3/user/basic-info} 的 code。 */
@@ -320,7 +383,7 @@ public final class YuketangSession {
         String hint = YuketangProtocol.codeHint(result.code);
         result.message = !hint.isEmpty() ? hint : response.message();
         if (result.message.isEmpty()) {
-            result.message = response.isUnauthenticated() ? "登录已失效，请重新扫码" : "签到失败";
+            result.message = response.isUnauthenticated() ? "登录已失效，请重新登录" : "签到失败";
         }
         return result;
     }

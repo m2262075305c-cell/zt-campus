@@ -66,7 +66,7 @@ public class LoginActivity extends Activity {
     private boolean running;
 
     /** 已同意的协议版本号；条款正文有实质变更时递增，用户需重新勾选。 */
-    private static final int AGREEMENT_VERSION = 2;
+    private static final int AGREEMENT_VERSION = 3;
     private static final String KEY_AGREEMENT = "agreement_version";
 
     @Override
@@ -223,11 +223,7 @@ public class LoginActivity extends Activity {
 
         if (!getIntent().getBooleanExtra(EXTRA_GATE, isTaskRoot())) {
             LinearLayout backRow = Ui.linear(this, false);
-            TextView back = Ui.bold(this, "‹", 30, Ui.WHITE);
-            back.setGravity(Gravity.CENTER);
-            back.setContentDescription("返回");
-            back.setOnClickListener(v -> finish());
-            Ui.selectable(back);
+            android.widget.ImageView back = Ui.backButton(this, this::finish, true);
             backRow.addView(back, new LinearLayout.LayoutParams(
                     Ui.dp(this, 48), Ui.dp(this, 48)));
             header.addView(backRow);

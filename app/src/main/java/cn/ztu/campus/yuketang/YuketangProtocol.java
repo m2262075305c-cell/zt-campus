@@ -79,7 +79,7 @@ public final class YuketangProtocol {
             case CODE_QR_EXPIRED:
                 return "动态二维码已过期，请教师刷新后重扫";
             case CODE_UNAUTHENTICATED:
-                return "登录已失效，请重新扫码登录";
+                return "登录已失效，请重新登录";
             default:
                 return "";
         }

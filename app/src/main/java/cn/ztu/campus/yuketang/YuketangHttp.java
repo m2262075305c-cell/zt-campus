@@ -115,6 +115,25 @@ public final class YuketangHttp {
         return request("POST", path, body == null ? null : body.toString(), authorization, null);
     }
 
+    /** 雨课堂 App 登录接口使用独立请求头；deviceId 仅作为本次登录的设备标识。 */
+    public Response getApp(String path, String deviceId) {
+        return appRequest("GET", path, null, deviceId, TIMEOUT_MS);
+    }
+
+    public Response postApp(String path, JSONObject body, String deviceId) {
+        return postApp(path, body, deviceId, TIMEOUT_MS);
+    }
+
+    public Response postApp(String path, JSONObject body, String deviceId, int readTimeoutMs) {
+        return appRequest("POST", path, body == null ? null : body.toString(),
+                deviceId, readTimeoutMs);
+    }
+
+    private Response appRequest(String method, String path, String body,
+                                String deviceId, int readTimeoutMs) {
+        return request(method, path, body, null, null, true, deviceId, readTimeoutMs);
+    }
+
     /**
      * 底层请求。
      *
@@ -124,6 +143,13 @@ public final class YuketangHttp {
      */
     public Response request(String method, String path, String body,
                             String authorization, String referer) {
+        return request(method, path, body, authorization, referer,
+                false, "", TIMEOUT_MS);
+    }
+
+    private Response request(String method, String path, String body,
+                             String authorization, String referer, boolean appHeaders,
+                             String deviceId, int readTimeoutMs) {
         String urlString = "https://" + domain + (path.startsWith("/") ? path : "/" + path);
         HttpURLConnection conn = null;
         try {
@@ -134,11 +160,25 @@ public final class YuketangHttp {
             }
             conn.setRequestMethod(method);
             conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", YuketangProtocol.UA);
             conn.setRequestProperty("Accept", "application/json, text/plain, */*");
             conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            if (appHeaders) {
+                // 与雨课堂 Android 客户端一致。旧网页密码接口不能替代这条协议。
+                conn.setRequestProperty("User-Agent", "Android");
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("brand", "google Pixel 9 Pro");
+                conn.setRequestProperty("uuid", deviceId == null ? "" : deviceId);
+                conn.setRequestProperty("buildnumber", "1610");
+                conn.setRequestProperty("xtua", "client=app&tag=1.3.3&platform=Android");
+                conn.setRequestProperty("systemversion", "16");
+                conn.setRequestProperty("incremental", "14624737");
+                conn.setRequestProperty("isphysicaldevice", "true");
+                conn.setRequestProperty("xtbz", "ykt");
+                conn.setRequestProperty("x-client", "app");
+            }
 
             String cookie = jar.header();
             if (!cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);

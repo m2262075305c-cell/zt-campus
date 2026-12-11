@@ -3,6 +3,7 @@ package cn.ztu.campus.ui;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -126,35 +127,68 @@ public class ProfilePage implements Page {
 
     private View profileCard() {
         LinearLayout card = Ui.linear(activity, true);
-        card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 18));
+        card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 18),
+                Ui.dp(activity, 20), Ui.dp(activity, 16));
         card.setBackground(Ui.brandBackground(activity, 20));
+        card.setElevation(Ui.dp(activity, 3));
+        Identity.Profile profile = Identity.of(activity);
+
+        LinearLayout heading = Ui.linear(activity, false);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(Ui.bold(activity, "我的校园身份", 12, Ui.withAlpha(Ui.WHITE, 195)),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView status = Ui.pill(activity, profile.hasName() ? "身份已同步" : "未登录",
+                Ui.withAlpha(Ui.WHITE, 32), Ui.WHITE);
+        heading.addView(status);
+        card.addView(heading);
+
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        Identity.Profile profile = Identity.of(activity);
-        TextView avatar = Ui.bold(activity, Identity.initial(activity), 25, Ui.accentOnLight());
+        row.setPadding(0, Ui.dp(activity, 14), 0, 0);
+        TextView avatar = Ui.bold(activity, Identity.initial(activity), 24, Ui.accentOnLight());
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.round(activity, Ui.WHITE, 40));
-        row.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(activity, 68), Ui.dp(activity, 68)));
+        android.graphics.drawable.LayerDrawable avatarRing = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        Ui.round(activity, Ui.withAlpha(Ui.WHITE, 62), 40),
+                        Ui.round(activity, Ui.WHITE, 40)});
+        int ringInset = Ui.dp(activity, 3);
+        avatarRing.setLayerInset(1, ringInset, ringInset, ringInset, ringInset);
+        avatar.setBackground(avatarRing);
+        row.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(activity, 64), Ui.dp(activity, 64)));
         LinearLayout info = Ui.linear(activity, true);
         info.setPadding(Ui.dp(activity, 14), 0, 0, 0);
-        info.addView(Ui.bold(activity, Identity.name(activity), 21, Ui.WHITE));
-        info.addView(Ui.text(activity, profile.hasName() && !profile.className.isEmpty()
-                ? profile.className : "班级：登录后自动获取", 12, Ui.withAlpha(Ui.WHITE, 205)));
+        TextView name = Ui.bold(activity, profile.hasName() ? profile.name : "未登录", 22, Ui.WHITE);
+        name.setMaxLines(1);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(name);
+        TextView className = Ui.text(activity, profile.hasName() && !profile.className.isEmpty()
+                ? profile.className : "登录后自动获取班级与专业", 13, Ui.withAlpha(Ui.WHITE, 220));
+        className.setMaxLines(2);
+        className.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(className);
         info.addView(Ui.text(activity, Identity.sourceLabel(activity), 11, Ui.withAlpha(Ui.WHITE, 175)));
         row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         card.addView(row);
-        TextView edit = Ui.pill(activity, profile.hasName() ? "查看身份信息" : "登录并同步",
-                Ui.withAlpha(Ui.WHITE, 35), Ui.WHITE);
-        edit.setOnClickListener(v -> {
+
+        LinearLayout action = Ui.linear(activity, false);
+        action.setGravity(Gravity.CENTER_VERTICAL);
+        action.setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 12), 0);
+        action.setBackground(Ui.round(activity, Ui.withAlpha(Ui.WHITE, 30), 14,
+                Ui.withAlpha(Ui.WHITE, 48), 1));
+        action.setContentDescription(profile.hasName() ? "查看身份信息" : "登录并同步校园数据");
+        action.setOnClickListener(v -> {
             if (profile.hasName()) showIdentity();
             else openLogin();
         });
-        edit.setMinHeight(Ui.dp(activity, 48));
-        Ui.selectable(edit);
-        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        editLp.setMargins(0, Ui.dp(activity, 16), 0, 0);
-        card.addView(edit, editLp);
+        action.addView(Ui.bold(activity, profile.hasName() ? "查看身份信息" : "登录并同步校园数据",
+                13, Ui.WHITE), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        action.addView(Ui.text(activity, "›", 25, Ui.withAlpha(Ui.WHITE, 225)));
+        Ui.selectable(action);
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48));
+        actionLp.topMargin = Ui.dp(activity, 16);
+        card.addView(action, actionLp);
         return card;
     }
 

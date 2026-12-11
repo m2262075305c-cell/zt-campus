@@ -7,9 +7,11 @@ import android.graphics.BitmapFactory;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -30,12 +32,14 @@ import cn.ztu.campus.yuketang.QrTicket;
 import cn.ztu.campus.yuketang.YklLesson;
 import cn.ztu.campus.yuketang.YuketangCheckinService;
 import cn.ztu.campus.yuketang.YuketangCheckinStore;
+import cn.ztu.campus.yuketang.YuketangLoginPolicy;
 import cn.ztu.campus.yuketang.YuketangProtocol;
+import cn.ztu.campus.yuketang.YuketangQrSaver;
 import cn.ztu.campus.yuketang.YuketangQrRoute;
 import cn.ztu.campus.yuketang.YuketangSession;
 
 /**
- * 雨课堂页：扫码登录 → 在上的课 → 签到 → 课堂实时状态。
+ * 雨课堂页：扫码/验证码/密码登录 → 在上的课 → 签到 → 课堂实时状态。
  *
  * <p><b>本页不做的事</b>（刻意设计）：
  * <ul>
@@ -49,7 +53,8 @@ import cn.ztu.campus.yuketang.YuketangSession;
  */
 public final class YuketangActivity extends Activity {
 
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // 扫码长轮询、二维码下载和保存可以并行，保存按钮不会被 30 秒网络等待卡住。
+    private final ExecutorService worker = Executors.newFixedThreadPool(3);
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private YuketangSession session;
@@ -57,11 +62,15 @@ public final class YuketangActivity extends Activity {
     private LinearLayout content;
     private TextView statusText;
     private boolean busy;
+    private Bitmap pendingQrSave;
+    private CaptchaCallback pendingCaptchaCallback;
 
     private LessonSocket socket;
 
     private static final int REQUEST_NOTIFICATIONS = 2102;
     private static final int REQUEST_SCAN_QR = 2103;
+    private static final int REQUEST_SAVE_QR = 2104;
+    private static final int REQUEST_CAPTCHA = 2105;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -88,7 +97,7 @@ public final class YuketangActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         body.addView(Ui.topBar(this, "雨课堂", this::finish));
-        TextView subtitle = Ui.caption(this, "长江雨课堂 · 扫码登录后查看在上的课");
+        TextView subtitle = Ui.caption(this, "长江雨课堂 · 扫码、验证码或密码登录");
         subtitle.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         body.addView(subtitle);
 
@@ -125,25 +134,265 @@ public final class YuketangActivity extends Activity {
 
     private void renderLogin() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.bold(this, "首次使用需要扫码", 16, Ui.TEXT));
+        card.addView(Ui.bold(this, "登录雨课堂", 16, Ui.TEXT));
         TextView hint = Ui.caption(this,
-                "雨课堂使用微信扫码登录，与学校统一身份认证是两套体系。"
-                        + "点击下方按钮获取二维码，用微信扫一扫确认。");
+                "支持微信扫码、手机验证码和雨课堂账号密码。雨课堂与学校统一身份认证是两套账号体系。");
         hint.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         card.addView(hint);
 
-        TextView button = Ui.button(this, busy ? "正在获取…" : "获取登录二维码");
+        TextView button = Ui.button(this, busy ? "正在获取…" : "微信扫码登录");
         button.setEnabled(!busy);
         button.setOnClickListener(v -> startQrLogin());
         card.addView(button);
+
+        TextView sms = Ui.outlineButton(this, "手机验证码登录");
+        sms.setEnabled(!busy);
+        sms.setOnClickListener(v -> showSmsLogin());
+        LinearLayout.LayoutParams smsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smsLp.topMargin = Ui.dp(this, 8);
+        card.addView(sms, smsLp);
+
+        TextView password = Ui.outlineButton(this, "账号密码登录");
+        password.setEnabled(!busy);
+        password.setOnClickListener(v -> showPasswordLogin());
+        LinearLayout.LayoutParams passwordLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        passwordLp.topMargin = Ui.dp(this, 8);
+        card.addView(password, passwordLp);
         content.addView(card, cardParams());
 
         LinearLayout note = Ui.card(this);
         note.addView(Ui.bold(this, "关于登录有效期", 14, Ui.TEXT));
         note.addView(Ui.caption(this,
-                "登录状态约 2 天失效。失效后本页会提示重新扫码，"
-                        + "不会在后台尝试任何自动登录。"));
+                "登录状态约 2 天失效。密码和短信验证码只用于当次登录，不会保存；"
+                        + "安全验证由腾讯验证码服务完成。"));
         content.addView(note, cardParams());
+    }
+
+    private interface CaptchaCallback {
+        void onComplete(String ticket, String rand, String error);
+    }
+
+    private void showPasswordLogin() {
+        LinearLayout box = loginForm();
+        EditText account = Ui.input(this, "雨课堂手机号或邮箱");
+        account.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText password = Ui.input(this, "雨课堂密码");
+        password.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(account);
+        box.addView(Ui.space(this, 8));
+        box.addView(password);
+        TextView note = Ui.caption(this, "这里使用雨课堂账号密码，不是学校统一身份认证密码。");
+        note.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.addView(note);
+
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("账号密码登录")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("登录", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            View action = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+            action.setOnClickListener(v -> {
+                String user = account.getText().toString().trim();
+                String pass = password.getText().toString();
+                if (!YuketangLoginPolicy.isAccount(user)) {
+                    account.setError("请输入正确的手机号或邮箱");
+                    return;
+                }
+                if (pass.isEmpty()) {
+                    password.setError("请输入雨课堂密码");
+                    return;
+                }
+                action.setEnabled(false);
+                hideKeyboard();
+                showTencentCaptcha((ticket, rand, error) -> {
+                    if (ticket == null) {
+                        action.setEnabled(true);
+                        if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    performAccountLogin(0, user, pass, ticket, rand, dialog, action);
+                });
+            });
+        });
+        dialog.show();
+        secureDialog(dialog);
+    }
+
+    private void showSmsLogin() {
+        LinearLayout box = loginForm();
+        EditText phone = Ui.input(this, "雨课堂绑定手机号");
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        LinearLayout codeRow = Ui.linear(this, false);
+        EditText code = Ui.input(this, "6 位短信验证码");
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        TextView send = Ui.outlineButton(this, "获取验证码");
+        codeRow.addView(code, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        codeRow.addView(send);
+        box.addView(phone);
+        box.addView(Ui.space(this, 8));
+        box.addView(codeRow);
+        TextView note = Ui.caption(this, "获取验证码和登录前需要完成安全验证。验证码不要告诉他人。");
+        note.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.addView(note);
+
+        final String[] captchaTicket = {""};
+        final String[] captchaRand = {""};
+        final boolean[] active = {true};
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("手机验证码登录")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("登录", null)
+                .create();
+        dialog.setOnDismissListener(ignored -> active[0] = false);
+
+        send.setOnClickListener(v -> {
+            String number = phone.getText().toString().trim();
+            if (!YuketangLoginPolicy.isPhone(number)) {
+                phone.setError("请输入正确的 11 位手机号");
+                return;
+            }
+            send.setEnabled(false);
+            hideKeyboard();
+            showTencentCaptcha((ticket, rand, error) -> {
+                if (ticket == null) {
+                    send.setEnabled(true);
+                    if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                captchaTicket[0] = ticket;
+                captchaRand[0] = rand;
+                setStatus("正在发送验证码…");
+                worker.execute(() -> {
+                    YuketangSession.AuthResult result = session.sendSmsCode(number, ticket, rand);
+                    ui.post(() -> {
+                        if (!active[0]) return;
+                        if (result.ok) {
+                            setStatus("验证码已发送");
+                            startSmsCountdown(send, active);
+                            code.requestFocus();
+                        } else {
+                            send.setEnabled(true);
+                            setStatus("发送失败：" + result.message);
+                            Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                });
+            });
+        });
+
+        dialog.setOnShowListener(ignored -> {
+            View action = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+            action.setOnClickListener(v -> {
+                String number = phone.getText().toString().trim();
+                String smsCode = code.getText().toString().trim();
+                if (!YuketangLoginPolicy.isPhone(number)) {
+                    phone.setError("请输入正确的 11 位手机号");
+                    return;
+                }
+                if (!YuketangLoginPolicy.isSmsCode(smsCode)) {
+                    code.setError("请输入 6 位短信验证码");
+                    return;
+                }
+                if (captchaTicket[0].isEmpty()) {
+                    Toast.makeText(this, "请先在本页获取短信验证码", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                action.setEnabled(false);
+                hideKeyboard();
+                performAccountLogin(3, number, smsCode, captchaTicket[0], captchaRand[0],
+                        dialog, action);
+            });
+        });
+        dialog.show();
+        secureDialog(dialog);
+    }
+
+    private LinearLayout loginForm() {
+        LinearLayout box = Ui.linear(this, true);
+        box.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), 0);
+        return box;
+    }
+
+    private void performAccountLogin(int type, String account, String secret,
+                                     String ticket, String rand,
+                                     android.app.AlertDialog dialog, View action) {
+        if (busy) {
+            action.setEnabled(true);
+            return;
+        }
+        busy = true;
+        setStatus("正在登录雨课堂…");
+        worker.execute(() -> {
+            YuketangSession.AuthResult result = type == 3
+                    ? session.loginWithSms(account, secret, ticket, rand)
+                    : session.loginWithPassword(account, secret, ticket, rand);
+            ui.post(() -> {
+                busy = false;
+                if (isDestroyed()) return;
+                if (result.ok) {
+                    dialog.dismiss();
+                    setStatus("登录成功");
+                    render();
+                } else {
+                    action.setEnabled(true);
+                    setStatus("登录失败：" + result.message);
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void startSmsCountdown(TextView button, boolean[] active) {
+        final int[] remain = {60};
+        button.setEnabled(false);
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (!active[0]) return;
+                if (remain[0] <= 0) {
+                    button.setText("重新获取");
+                    button.setEnabled(true);
+                    return;
+                }
+                button.setText(remain[0] + " 秒");
+                remain[0]--;
+                ui.postDelayed(this, 1000);
+            }
+        };
+        tick.run();
+    }
+
+    private void showTencentCaptcha(CaptchaCallback callback) {
+        if (pendingCaptchaCallback != null) return;
+        pendingCaptchaCallback = callback;
+        try {
+            startActivityForResult(new Intent(this, YuketangCaptchaActivity.class), REQUEST_CAPTCHA);
+        } catch (Exception exc) {
+            pendingCaptchaCallback = null;
+            callback.onComplete(null, null, "无法启动安全验证");
+        }
+    }
+
+    private void secureDialog(android.app.Dialog dialog) {
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) return;
+        android.view.inputmethod.InputMethodManager keyboard =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(focused.getWindowToken(), 0);
     }
 
     private void renderLoggedIn() {
@@ -212,6 +461,19 @@ public final class YuketangActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CAPTCHA) {
+            CaptchaCallback callback = pendingCaptchaCallback;
+            pendingCaptchaCallback = null;
+            if (callback == null) return;
+            if (resultCode == RESULT_OK && data != null) {
+                callback.onComplete(data.getStringExtra(YuketangCaptchaActivity.EXTRA_TICKET),
+                        data.getStringExtra(YuketangCaptchaActivity.EXTRA_RAND), null);
+            } else {
+                callback.onComplete(null, null,
+                        data == null ? null : data.getStringExtra(YuketangCaptchaActivity.EXTRA_ERROR));
+            }
+            return;
+        }
         if (requestCode != REQUEST_SCAN_QR) return;
         if (resultCode != RESULT_OK || data == null) {
             setStatus("已取消扫码");
@@ -360,6 +622,18 @@ public final class YuketangActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == REQUEST_SAVE_QR) {
+            Bitmap bitmap = pendingQrSave;
+            pendingQrSave = null;
+            if (results.length > 0
+                    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    && bitmap != null) {
+                saveQrBitmap(bitmap);
+            } else {
+                setStatus("未授予存储权限，二维码未保存");
+            }
+            return;
+        }
         if (code != REQUEST_NOTIFICATIONS) return;
         if (results.length > 0
                 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -390,6 +664,9 @@ public final class YuketangActivity extends Activity {
                     return;
                 }
                 setStatus("");
+                // 申请二维码前 render() 曾按 busy=true 禁用入口；成功后必须恢复，
+                // 否则关闭二维码或二维码过期后，底层三个登录入口会一直不可用。
+                render();
                 showQrDialog(ticket);
             });
         });
@@ -400,6 +677,7 @@ public final class YuketangActivity extends Activity {
         box.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
 
         FrameLayout holder = Ui.frame(this);
+        final Bitmap[] qrBitmap = {null};
         int size = Ui.dp(this, 240);
         LinearLayout.LayoutParams holderLp = new LinearLayout.LayoutParams(size, size);
         holderLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -411,6 +689,18 @@ public final class YuketangActivity extends Activity {
         holder.addView(placeholder, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         box.addView(holder, holderLp);
+
+        TextView save = Ui.outlineButton(this, "保存二维码到相册");
+        save.setContentDescription("将当前登录二维码原图保存到系统相册");
+        save.setEnabled(false);
+        save.setAlpha(0.5f);
+        save.setOnClickListener(v -> {
+            if (qrBitmap[0] != null) saveQrImage(qrBitmap[0]);
+        });
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        saveLp.topMargin = Ui.dp(this, 8);
+        box.addView(save, saveLp);
 
         TextView countdown = Ui.caption(this, "");
         countdown.setGravity(Gravity.CENTER);
@@ -450,8 +740,11 @@ public final class YuketangActivity extends Activity {
             Bitmap bitmap = downloadBitmapRetry(ticket.ticket, 3);
             ui.post(() -> {
                 if (bitmap != null) {
+                    qrBitmap[0] = bitmap;
                     image.setImageBitmap(bitmap);
                     placeholder.setVisibility(View.GONE);
+                    save.setEnabled(true);
+                    save.setAlpha(1f);
                 } else {
                     // 下载失败时给出可操作的兜底：短链能用微信直接打开，
                     // 或者复制票据到剪贴板。不是死路，不阻断流程。
@@ -461,27 +754,28 @@ public final class YuketangActivity extends Activity {
             });
         });
 
-        // 轮询登录结果：每 2 秒查一次 cookie 是否已建立
+        // App 长轮询：服务端会在扫码确认时返回并写入 sessionid。
         worker.execute(() -> {
-            for (int i = 0; i < ticket.expireSeconds / 2 + 2 && !settled[0]; i++) {
-                try {
-                    Thread.sleep(2000);
-                } catch (InterruptedException exc) {
-                    return;
-                }
+            while (!settled[0]) {
+                YuketangSession.AuthResult result = session.waitForQrLogin(ticket.token);
                 if (settled[0]) return;
-                // 扫码确认后服务端会建立 session；用 cookie 是否出现作为判据
-                if (session.http().cookies().get("sessionid") != null) {
-                    boolean ok = session.fetchUserName();
-                    session.save();
+                if (result.ok) {
                     settled[0] = true;
                     ui.post(() -> {
                         if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                        setStatus(ok ? "登录成功" : "登录成功，但用户名获取失败");
+                        setStatus("登录成功");
                         render();
                     });
                     return;
                 }
+                // 50001 是这一轮 30 秒等待到期；二维码本身有效期内可继续等。
+                if (result.code == 50001) continue;
+                settled[0] = true;
+                ui.post(() -> {
+                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                    setStatus("扫码登录失败：" + result.message);
+                });
+                return;
             }
         });
 
@@ -493,7 +787,42 @@ public final class YuketangActivity extends Activity {
         dialog.setOnDismissListener(d -> settled[0] = true);
         dialogHolder[0] = dialog;
         dialog.show();
+        secureDialog(dialog);
         ui.postDelayed(tick, 1000);
+    }
+
+    private void saveQrImage(Bitmap bitmap) {
+        if (YuketangQrSaver.needsStoragePermission()
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingQrSave = bitmap;
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    REQUEST_SAVE_QR);
+            return;
+        }
+        saveQrBitmap(bitmap);
+    }
+
+    private void saveQrBitmap(Bitmap bitmap) {
+        setStatus("正在保存二维码…");
+        worker.execute(() -> {
+            String error = null;
+            try {
+                YuketangQrSaver.save(getApplicationContext(), bitmap);
+            } catch (Exception exc) {
+                error = exc.getMessage();
+            }
+            final String message = error;
+            ui.post(() -> {
+                if (message == null) {
+                    setStatus("二维码已保存到相册");
+                    Toast.makeText(this, "已保存到相册的「昭院通」相册", Toast.LENGTH_LONG).show();
+                } else {
+                    setStatus("二维码保存失败");
+                    Toast.makeText(this, "保存失败：" + message, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     /**
@@ -587,7 +916,7 @@ public final class YuketangActivity extends Activity {
             ui.post(() -> {
                 busy = false;
                 if (!valid) {
-                    setStatus("登录已失效，请重新扫码");
+                    setStatus("登录已失效，请重新登录");
                     session.clear();
                     render();
                     return;
@@ -740,7 +1069,7 @@ public final class YuketangActivity extends Activity {
     private void confirmLogout() {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("退出雨课堂")
-                .setMessage("将清除本机保存的雨课堂登录状态，下次使用需要重新扫码。")
+                .setMessage("将清除本机保存的雨课堂登录状态，下次使用需要重新登录。")
                 .setPositiveButton("退出", (d, w) -> {
                     disconnectSocket();
                     // 先停服务再清状态，避免服务在清理后还拿着旧记录继续签
