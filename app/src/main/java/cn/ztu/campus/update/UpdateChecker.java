@@ -1,8 +1,6 @@
 package cn.ztu.campus.update;
 
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -142,21 +140,6 @@ public final class UpdateChecker {
     public static void skipVersion(Context context, String version) {
         if (version == null || version.isEmpty()) return;
         new LocalStore(context.getApplicationContext()).putString(KEY_SKIP_VERSION, version);
-    }
-
-    /** 打开下载页（优先直链 APK，没有就跳 Release 页面）。 */
-    public static void openDownload(Context context, Info info) {
-        if (info == null) return;
-        String url = info.downloadUrl != null && !info.downloadUrl.isEmpty()
-                ? info.downloadUrl : info.pageUrl;
-        if (url == null || url.isEmpty()) return;
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
-        } catch (Exception ignored) {
-            // 没有浏览器时什么都不做，不要崩。
-        }
     }
 
     // ───────────────────────── 网络 ─────────────────────────

@@ -470,7 +470,7 @@ public class ProfilePage implements Page {
                 // 无新版与检查失败必须区分，不能把所有异常都误报成「已是最新」。
                 String message = error == null || error.isEmpty()
                         ? "已是最新版本（" + BuildConfig.VERSION_NAME + "）"
-                        : "检查失败：" + error;
+                        : cn.ztu.campus.update.UpdateDisplayPolicy.checkFailureMessage();
                 Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
                 return;
             }
@@ -483,7 +483,7 @@ public class ProfilePage implements Page {
      * 并且记住用户的选择，同一版本不再骚扰。
      */
     private void showUpdateDialog(cn.ztu.campus.update.UpdateChecker.Info info, boolean manual) {
-        String notes = info.notes == null ? "" : info.notes.trim();
+        String notes = cn.ztu.campus.update.UpdateDisplayPolicy.releaseNotes(info.notes);
         if (notes.length() > 600) notes = notes.substring(0, 600) + "…";
         StringBuilder body = new StringBuilder();
         body.append("新版本 ").append(info.version).append(" 已发布").append("\n");
@@ -504,7 +504,7 @@ public class ProfilePage implements Page {
         builder.show();
     }
 
-    /** App 内下载并安装；失败时由用户主动选择浏览器下载官方包。 */
+    /** App 内下载并安装；失败时只提供应用内重试。 */
     private void downloadAndInstall(cn.ztu.campus.update.UpdateChecker.Info info) {
         if (info.downloadUrl == null || info.downloadUrl.isEmpty()) {
             Toast.makeText(activity, "暂时拿不到更新包，请稍后再试", Toast.LENGTH_SHORT).show();
@@ -540,22 +540,17 @@ public class ProfilePage implements Page {
                     public void onFailed(String reason) {
                         activity.runOnUiThread(() -> {
                             if (progress.isShowing()) progress.dismiss();
-                            showUpdateDownloadFailed(info, reason);
+                            showUpdateDownloadFailed(info);
                         });
                     }
                 });
     }
 
-    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info,
-                                          String reason) {
-        String detail = reason == null || reason.trim().isEmpty() ? "网络连接失败" : reason.trim();
-        if (detail.length() > 500) detail = detail.substring(0, 500) + "…";
+    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info) {
         new AlertDialog.Builder(activity)
                 .setTitle("更新包下载失败")
-                .setMessage(detail + "\n\n可重试继续下载，或改用浏览器打开官方 Release。")
+                .setMessage(cn.ztu.campus.update.UpdateDisplayPolicy.downloadFailureMessage())
                 .setPositiveButton("重试", (d, w) -> downloadAndInstall(info))
-                .setNeutralButton("浏览器下载", (d, w) ->
-                        cn.ztu.campus.update.UpdateChecker.openDownload(activity, info))
                 .setNegativeButton("取消", null)
                 .show();
     }

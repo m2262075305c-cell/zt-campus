@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
 
     /**
      * App 内更新：后台下载 APK 到私有目录，完成后直接调起系统安装器。
-     * 正常下载不离开 App；失败时由用户主动选择浏览器下载官方包。
+     * 正常下载和失败重试都不离开 App，原始网络异常不直接展示给用户。
      */
     private void startInAppUpdate(cn.ztu.campus.update.UpdateChecker.Info info) {
         if (info == null || info.downloadUrl == null || info.downloadUrl.isEmpty()) {
@@ -157,22 +157,17 @@ public class MainActivity extends Activity {
                     public void onFailed(String reason) {
                         runOnUiThread(() -> {
                             if (progress.isShowing()) progress.dismiss();
-                            showUpdateDownloadFailed(info, reason);
+                            showUpdateDownloadFailed(info);
                         });
                     }
                 });
     }
 
-    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info,
-                                          String reason) {
-        String detail = reason == null || reason.trim().isEmpty() ? "网络连接失败" : reason.trim();
-        if (detail.length() > 500) detail = detail.substring(0, 500) + "…";
+    private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info) {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("更新包下载失败")
-                .setMessage(detail + "\n\n可重试继续下载，或改用浏览器打开官方 Release。")
+                .setMessage(cn.ztu.campus.update.UpdateDisplayPolicy.downloadFailureMessage())
                 .setPositiveButton("重试", (d, w) -> startInAppUpdate(info))
-                .setNeutralButton("浏览器下载", (d, w) ->
-                        cn.ztu.campus.update.UpdateChecker.openDownload(this, info))
                 .setNegativeButton("取消", null)
                 .show();
     }

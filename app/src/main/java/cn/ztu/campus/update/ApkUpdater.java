@@ -26,7 +26,7 @@ import cn.ztu.campus.data.ShareProvider;
  * 应用内下载并安装 APK（1.9.14）。
  *
  * 正常更新不离开 App：下载到私有目录，再通过 FileProvider 交给系统安装器。
- * 只有下载失败且用户主动选择时，才由更新界面打开官方 Release。
+ * 下载失败只由界面提供应用内重试，原始异常不直接展示，也不打开外部下载页。
  *
  * 三个必须处理好的点：
  *   1. 私有目录的文件不能直接给安装器（会抛 FileUriExposedException），
