@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -236,13 +235,12 @@ public class ProfilePage implements Page {
         text.addView(Ui.bold(activity, "首页灵动状态条", 14, Ui.TEXT));
         text.addView(Ui.caption(activity, "点按查看教务连接与同步状态"));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Switch toggle = new Switch(activity);
+        GlassSwitch toggle = new GlassSwitch(activity);
         toggle.setContentDescription("首页灵动状态条");
         toggle.setChecked(Ui.dynamicIslandEnabled);
         toggle.setOnCheckedChangeListener((button, checked) -> {
             Ui.setDynamicIslandEnabled(activity, checked);
-            Toast.makeText(activity, checked ? "已开启首页灵动状态条" : "已关闭首页灵动状态条",
-                    Toast.LENGTH_SHORT).show();
+            GlassToast.show(activity, checked ? "已开启首页灵动状态条" : "已关闭首页灵动状态条");
         });
         row.addView(toggle);
         return row;
@@ -308,12 +306,12 @@ public class ProfilePage implements Page {
         text.addView(Ui.bold(activity, title, 14, Ui.TEXT));
         text.addView(Ui.caption(activity, subtitle));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Switch toggle = new Switch(activity);
+        GlassSwitch toggle = new GlassSwitch(activity);
         toggle.setContentDescription(title);
         toggle.setChecked(store.getBool(key, fallback));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             store.putBool(key, checked);
-            Toast.makeText(activity, checked ? "已开启" : "已关闭", Toast.LENGTH_SHORT).show();
+            GlassToast.show(activity, checked ? "已开启" : "已关闭");
         });
         row.addView(toggle);
         return row;

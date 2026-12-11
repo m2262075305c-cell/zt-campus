@@ -752,10 +752,10 @@ public final class Ui {
         addElasticPress(view);
     }
 
-    /** 折射玻璃与樱花粉启用按压回弹；onTouch 返回 false，不接管原点击逻辑。 */
+    /** 玻璃主题启用按压回弹（GlassButton 弹性语义）；onTouch 返回 false，不接管原点击逻辑。 */
     private static void addElasticPress(View view) {
         view.setOnTouchListener((v, event) -> {
-            if (!THEME_REFRACTION.equals(currentTheme) && !THEME_SAKURA_GLASS.equals(currentTheme)) {
+            if (!glassEnabled) {
                 return false;
             }
             switch (event.getActionMasked()) {
@@ -763,13 +763,16 @@ public final class Ui {
                     if (v.isEnabled()) v.animate()
                             .scaleX(LiquidGlassPhysics.pressScale(true))
                             .scaleY(LiquidGlassPhysics.pressScale(true))
+                            .setInterpolator(null)
                             .setDuration(110L).start();
                     break;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
+                    // 松手时带回弹过冲，模拟液态玻璃按钮的弹性形变
                     v.animate().scaleX(LiquidGlassPhysics.pressScale(false))
                             .scaleY(LiquidGlassPhysics.pressScale(false))
-                            .setDuration(180L).start();
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f))
+                            .setDuration(260L).start();
                     break;
                 default:
                     break;
