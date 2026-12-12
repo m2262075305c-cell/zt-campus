@@ -40,6 +40,8 @@ public class H5Activity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
+        // 事务中心含个人待办与申请，禁止截屏。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         String url = getIntent().getStringExtra(EXTRA_URL);
         String yyid = getIntent().getStringExtra(EXTRA_YYID);
@@ -79,6 +81,8 @@ public class H5Activity extends Activity {
         root.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
+        // 截图要求提醒（一次性轻提示）
+        GlassToast.show(this, "需要上传截图的申请，建议在「i昭院」内办理并截图", 2600L);
         loadTarget(url, yyid);
     }
 

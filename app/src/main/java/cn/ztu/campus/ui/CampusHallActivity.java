@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import cn.ztu.campus.data.CampusApps;
 import cn.ztu.campus.net.ApiClient;
@@ -22,7 +23,7 @@ import cn.ztu.campus.net.ApiResult;
  * 学工大厅 / 办事大厅：从 /api/app/allList 拉取真实服务清单并按分类展示。
  *
  * 数据全部来自学校接口，不写死服务项；取不到时显示真实空态，不伪造内容。
- * 点击服务进入 H5 容器。清单解析在 {@link CampusApps}（纯逻辑，已 JVM 测试）。
+ * 点击服务进入 H5 容器（事务中心免登）。清单解析在 {@link CampusApps}。
  */
 public class CampusHallActivity extends Activity {
     public static final String EXTRA_CATEGORY = "category";
@@ -30,11 +31,16 @@ public class CampusHallActivity extends Activity {
     private String category;
     private LinearLayout list;
     private TextView status;
+    private GlassBadge countBadge;
+    private List<CampusApps.App> allApps = new ArrayList<>();
+    private String query = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
+        // 服务大厅含个人待办与申请信息，禁止截屏。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         String c = getIntent().getStringExtra(EXTRA_CATEGORY);
         category = c == null ? CampusApps.CAT_SERVICE : c;
 
@@ -50,13 +56,56 @@ public class CampusHallActivity extends Activity {
         setContentView(root);
 
         body.addView(Ui.topBar(this, category, this::finish));
-        status = Ui.caption(this, "正在加载…");
-        status.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+
+        // 提醒：涉及截图的申请建议在 i昭院 内办理
+        body.addView(noticeCard());
+
+        // 搜索框（玻璃输入）
+        GlassInput search = new GlassInput(this, "搜索服务名称");
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46));
+        searchLp.topMargin = Ui.dp(this, 6);
+        body.addView(search, searchLp);
+        search.editText().addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                query = s.toString().trim().toLowerCase(Locale.CHINA);
+                render(false, null);
+            }
+        });
+
+        LinearLayout headRow = Ui.linear(this, false);
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
+        headRow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        countBadge = new GlassBadge(this);
+        countBadge.setText("加载中");
+        headRow.addView(countBadge);
+        body.addView(headRow);
+
+        status = Ui.caption(this, "");
         body.addView(status);
         list = Ui.linear(this, true);
         body.addView(list);
 
         load();
+    }
+
+    /** 提醒卡片：需截图的申请建议去 i昭院 办理。 */
+    private View noticeCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 8);
+        card.setLayoutParams(lp);
+        TextView title = Ui.bold(this, "关于需要上传截图的申请", 13, Ui.TEXT);
+        card.addView(title);
+        TextView body = Ui.caption(this,
+                "部分申请（如奖助学金、贫困认定等）需要按要求上传截图或佐证材料。"
+                        + "此类申请建议在「i昭院」内完成并截图，材料格式与要求以学校通知为准。");
+        body.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(body);
+        return card;
     }
 
     private void load() {
@@ -76,26 +125,31 @@ public class CampusHallActivity extends Activity {
             }
             final List<CampusApps.App> finalApps = apps;
             final String finalError = error;
-            runOnUiThread(() -> render(finalApps, finalError));
+            runOnUiThread(() -> { allApps = finalApps; render(true, finalError); });
         }).start();
     }
 
-    private void render(List<CampusApps.App> apps, String error) {
+    private void render(boolean resetBadge, String error) {
         list.removeAllViews();
-        if (error != null) {
+        if (error != null && allApps.isEmpty()) {
+            if (countBadge != null) countBadge.setText("离线");
             status.setText("暂时取不到服务清单（" + error + "），请稍后重试");
             TextView retry = Ui.outlineButton(this, "重新加载");
             retry.setOnClickListener(v -> { status.setText("正在加载…"); load(); });
-            list.addView(retry, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            list.addView(retry);
             return;
         }
-        List<CampusApps.App> shown = CampusApps.filter(apps, category);
-        if (shown.isEmpty()) {
-            status.setText("当前账号暂无「" + category + "」下的可用服务");
-            return;
+        List<CampusApps.App> shown = CampusApps.filter(allApps, category);
+        if (!query.isEmpty()) {
+            List<CampusApps.App> filtered = new ArrayList<>();
+            for (CampusApps.App a : shown) {
+                if ((a.name + " " + a.summary).toLowerCase(Locale.CHINA).contains(query)) filtered.add(a);
+            }
+            shown = filtered;
         }
-        status.setText("共 " + shown.size() + " 项服务");
+        if (countBadge != null) countBadge.setText(shown.size() + " 项");
+        status.setText(shown.isEmpty() ? "没有匹配的服务" : "");
+
         for (CampusApps.App app : shown) {
             list.addView(row(app));
         }
