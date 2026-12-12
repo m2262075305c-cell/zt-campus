@@ -173,9 +173,9 @@ public class HomePage implements Page {
 
         LinearLayout newsTitle = Ui.linear(activity, false);
         newsTitle.setGravity(Gravity.CENTER_VERTICAL);
-        newsTitle.addView(Ui.section(activity, "校园快讯"), new LinearLayout.LayoutParams(0,
+        newsTitle.addView(Ui.section(activity, "教务通知"), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView meta = Ui.text(activity, newsMetaLine(), 12, Ui.MUTED);
+        TextView meta = Ui.text(activity, "教务处", 12, Ui.MUTED);
         newsTitle.addView(meta);
         newsTitle.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 10), Ui.dp(activity, 18), 0);
         main.addView(newsTitle);
@@ -210,46 +210,7 @@ public class HomePage implements Page {
             main.addView(tabRow);
         }
 
-        // 快讯按学校配置的 tab 分桶：只认当前 tab 的桶，空就是空态。
-        // 不再回退全局桶——那会把上一个 tab（或迁移前的旧桶）的列表串到新 tab 上。
-        List<Models.News> news = cn.ztu.campus.data.NewsBucketPolicy.displayFor(
-                newsSource.cachedFor(newsTabId));
-        if (news.isEmpty()) {
-            // 快讯挂在移动平台上：只有教务 Cookie 时接口根本发不出去，要说清楚去哪登录。
-            boolean platformReady = new cn.ztu.campus.net.ApiConfig(activity).hasSession()
-                    || new cn.ztu.campus.net.ApiConfig(activity).hasToken();
-            LinearLayout card = Ui.card(activity);
-            card.addView(Ui.bold(activity, "暂无校园快讯", 14, Ui.TEXT));
-            card.addView(Ui.caption(activity, !loggedIn
-                    ? "登录学校账号后，这里会显示学校发布的公告与资讯。"
-                    : !platformReady
-                    ? "校园快讯来自学校移动平台资讯接口，点击「去登录移动平台」输入账号密码即可。"
-                    : "学校资讯接口尚未返回内容，稍后下拉重试即可。"));
-            // 注意：「接口诊断」页已按 1.9.12 限定为 debug 专属，
-            // 正式包不该再引导用户去一个看不到的入口（用户会翻遍设置找不到）。
-            TextView retry = Ui.outlineButton(activity, !loggedIn ? "去登录"
-                    : !platformReady ? "去登录移动平台" : "重新拉取快讯");
-            retry.setOnClickListener(v -> {
-                if (!loggedIn) { openCasLogin(); return; }
-                if (!platformReady) {
-                    // 诊断接口只给开发者：debug 打开诊断页，正式包引导去登录移动平台。
-                    if (cn.ztu.campus.BuildConfig.DEBUG) openApiSettings(); else openLogin();
-                    return;
-                }
-                syncNews();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, Ui.dp(activity, 10), 0, 0);
-            card.addView(retry, lp);
-            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 10));
-            card.setLayoutParams(cardLp);
-            main.addView(card);
-        } else {
-            for (Models.News item : news) main.addView(newsCard(item));
-        }
+        main.addView(eduNoticeSection());
 
         TextView footer = Ui.caption(activity, "昭院通 · 数据保存在本机 · 版本 "
                 + cn.ztu.campus.BuildConfig.VERSION_NAME);
@@ -257,6 +218,84 @@ public class HomePage implements Page {
         footer.setPadding(0, Ui.dp(activity, 18), 0, 0);
         main.addView(footer);
         return scroll;
+    }
+
+    /**
+     * 教务通知：数据来自教务处公开 RSS，取真实标题、日期与链接，不臆造内容。
+     * 取不到时显示真实空态。
+     */
+    private View eduNoticeSection() {
+        LinearLayout box = Ui.linear(activity, true);
+        TextView state = Ui.caption(activity, "正在加载教务通知…");
+        state.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 6), Ui.dp(activity, 18), 0);
+        box.addView(state);
+        LinearLayout list = Ui.linear(activity, true);
+        box.addView(list);
+        new Thread(() -> {
+            java.util.List<cn.ztu.campus.data.EduNotice.Item> items = new java.util.ArrayList<>();
+            String error = null;
+            java.net.HttpURLConnection conn = null;
+            try {
+                java.net.URL url = new java.net.URL(cn.ztu.campus.data.EduNotice.RSS_URL);
+                conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "ZTCampus");
+                java.io.InputStream in = conn.getInputStream();
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[4096];
+                int n;
+                while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
+                in.close();
+                items = cn.ztu.campus.data.EduNotice.parse(
+                        new String(buf.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                error = "教务通知加载失败，可下拉重试";
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            final java.util.List<cn.ztu.campus.data.EduNotice.Item> result = items;
+            final String failed = error;
+            activity.runOnUiThread(() -> {
+                list.removeAllViews();
+                if (failed != null || result.isEmpty()) {
+                    state.setText(failed != null ? failed : "暂无教务通知");
+                    return;
+                }
+                state.setVisibility(View.GONE);
+                int shown = 0;
+                for (cn.ztu.campus.data.EduNotice.Item item : result) {
+                    if (shown++ >= 6) break;
+                    list.addView(eduNoticeCard(item));
+                }
+            });
+        }).start();
+        return box;
+    }
+
+    private View eduNoticeCard(cn.ztu.campus.data.EduNotice.Item item) {
+        LinearLayout card = Ui.card(activity);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 8));
+        card.setLayoutParams(lp);
+        TextView title = Ui.bold(activity, item.title, 14, Ui.TEXT);
+        title.setMaxLines(2);
+        card.addView(title);
+        if (!item.date.isEmpty()) {
+            TextView date = Ui.caption(activity, item.date);
+            date.setPadding(0, Ui.dp(activity, 4), 0, 0);
+            card.addView(date);
+        }
+        if (!item.link.isEmpty()) {
+            card.setOnClickListener(v -> activity.startActivity(
+                    new android.content.Intent(activity, H5Activity.class)
+                            .putExtra(H5Activity.EXTRA_TITLE, "教务通知")
+                            .putExtra(H5Activity.EXTRA_URL, item.link)));
+            Ui.selectable(card);
+        }
+        card.setContentDescription(item.title);
+        return card;
     }
 
     /** 顶部的学期 / 周次说明；没有真实学期数据时说明未同步。 */
