@@ -49,6 +49,14 @@
             android:exported="false"
             android:label="全部服务" />
         <activity
+            android:name=".ui.CampusHallActivity"
+            android:exported="false"
+            android:label="服务大厅" />
+        <activity
+            android:name=".ui.H5Activity"
+            android:exported="false"
+            android:label="服务" />
+        <activity
             android:name=".ui.HotWaterActivity"
             android:exported="false"
             android:label="趣智校园热水" />

@@ -81,6 +81,8 @@ public final class CampusServicesActivity extends Activity {
     }
 
     private void buildServices() {
+        services.add(new Service("办事与学工", "办事大厅", "事务办理、网信报修、一卡通等在线服务", "办", "hall:办事大厅", "办事 事务 报修 大厅"));
+        services.add(new Service("办事与学工", "学工大厅", "请假、奖助学金、贫困认定、迎新离校等", "学", "hall:学工大厅", "学工 请假 奖助 资助 大厅"));
         services.add(new Service("学习", "周课表", "查看整周课程、切换教学周", "▦", "tab_schedule", "课表 课程 周次"));
         services.add(new Service("学习", "成绩查询", "按学期查看成绩、GPA 与分布", "↗", "tab_grades", "成绩 分数 绩点"));
         services.add(new Service("学习", "考试安排", "考试时间、地点与本地提醒", "◷", "tab_exam", "考试 考场 提醒"));
@@ -173,6 +175,11 @@ public final class CampusServicesActivity extends Activity {
     private void open(Service service) {
         hideKeyboard();
         String action = service.action;
+        if (action.startsWith("hall:")) {
+            startActivity(new Intent(this, CampusHallActivity.class)
+                    .putExtra(CampusHallActivity.EXTRA_CATEGORY, action.substring(5)));
+            return;
+        }
         if (action.startsWith("tab_")) {
             int tab = "tab_schedule".equals(action) ? 1 : "tab_exam".equals(action) ? 2 : 3;
             Intent intent = new Intent(this, MainActivity.class)
