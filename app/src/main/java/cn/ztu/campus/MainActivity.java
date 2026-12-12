@@ -13,11 +13,13 @@ import android.widget.TextView;
 
 import cn.ztu.campus.data.Repository;
 import cn.ztu.campus.ui.ExamPage;
+import cn.ztu.campus.ui.GlassNavBar;
 import cn.ztu.campus.ui.GradesPage;
 import cn.ztu.campus.ui.HomePage;
 import cn.ztu.campus.ui.Page;
 import cn.ztu.campus.ui.ProfilePage;
 import cn.ztu.campus.ui.SchedulePage;
+import cn.ztu.campus.ui.SweepWaveView;
 import cn.ztu.campus.ui.Ui;
 
 public class MainActivity extends Activity {
@@ -33,7 +35,8 @@ public class MainActivity extends Activity {
     private static final String KEY_LAST_LAUNCH_SYNC = "last_launch_sync";
 
     private FrameLayout content;
-    private LinearLayout navigation;
+    private GlassNavBar navigation;
+    private SweepWaveView sweepView;
     private LinearLayout root;
     private Page[] pages;
     private LinearLayout[] navItems;
@@ -107,9 +110,17 @@ public class MainActivity extends Activity {
         if (Ui.glassEnabled) navigationLp.setMargins(Ui.dp(this, 12), 0,
                 Ui.dp(this, 12), Ui.dp(this, 8));
         root.addView(navigation, navigationLp);
-        setContentView(root);
+        // 扫幕过渡层覆盖整个页面
+        FrameLayout rootFrame = new FrameLayout(this);
+        rootFrame.addView(root);
+        sweepView = new SweepWaveView(this);
+        rootFrame.addView(sweepView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(rootFrame);
         applyWindowInsets(root);
-        switchTab(getIntent().getIntExtra("open_tab", 0));
+        int initialTab = getIntent().getIntExtra("open_tab", 0);
+        switchTab(initialTab);
+        navigation.select(initialTab, false);
         if (loggedIn()) refreshOnLaunch();
         // 1.9.14：静默检查更新（24 小时节流，失败不打扰）。
         // 不阻塞首屏：放在布局完成之后异步跑，网络慢也不影响使用。
@@ -266,6 +277,7 @@ public class MainActivity extends Activity {
         if (navigation != null) {
             navigation.setBackground(Ui.navigationBackground(this));
             navigation.setElevation(Ui.dp(this, Ui.glassEnabled ? 0 : 12));
+            navigation.refreshLens();
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) navigation.getLayoutParams();
             int horizontal = Ui.glassEnabled ? Ui.dp(this, 12) : 0;
             lp.setMargins(horizontal, 0, horizontal, Ui.glassEnabled ? Ui.dp(this, 8) : 0);
@@ -406,12 +418,11 @@ public class MainActivity extends Activity {
         if (pages != null) switchTab(intent.getIntExtra("open_tab", 0));
     }
 
-    private LinearLayout buildNavigation() {
-        LinearLayout bar = Ui.linear(this, false);
+    private GlassNavBar buildNavigation() {
+        GlassNavBar bar = new GlassNavBar(this);
         bar.setBackground(Ui.navigationBackground(this));
         bar.setElevation(Ui.dp(this, Ui.glassEnabled ? 0 : 12));
         bar.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
-        bar.setGravity(Gravity.CENTER);
         navItems = new LinearLayout[labelRes.length];
         for (int i = 0; i < labelRes.length; i++) {
             final int index = i;
@@ -430,33 +441,42 @@ public class MainActivity extends Activity {
             item.setOnClickListener(v -> switchTab(index));
             Ui.selectable(item);
             navItems[i] = item;
-            bar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            bar.addTab(item);
         }
         return bar;
     }
 
     public void switchTab(int index) {
         if (index < 0 || index >= pages.length) index = 0;
-        current = index;
-        // 玻璃开关切换后刷新整页背景（root 背景不会因切 Tab 自动重建）。
+        final int target = index;
+        current = target;
         if (root != null) root.setBackground(Ui.pageBackground());
-        content.removeAllViews();
-        content.addView(pages[index].view(), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        pages[index].onShow();
+        // 扫幕过渡：波面扫过时切换内容
+        if (sweepView != null && Ui.glassEnabled) {
+            sweepView.startSweep(() -> {
+                content.removeAllViews();
+                content.addView(pages[target].view(), new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                pages[target].onShow();
+            }, null);
+        } else {
+            content.removeAllViews();
+            content.addView(pages[target].view(), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            pages[target].onShow();
+        }
+        // 透镜滑动
+        navigation.select(target, true);
         for (int i = 0; i < navItems.length; i++) {
             LinearLayout item = navItems[i];
             ImageView icon = (ImageView) item.getChildAt(0);
             TextView label = (TextView) item.getChildAt(1);
-            int color = i == index ? Ui.PRIMARY : Ui.MUTED;
-            item.setSelected(i == index);
-            item.setContentDescription(getString(descRes[i]) + (i == index ? "，已选中" : ""));
+            int color = i == target ? Ui.PRIMARY : Ui.MUTED;
+            item.setSelected(i == target);
+            item.setContentDescription(getString(descRes[i]) + (i == target ? "，已选中" : ""));
             icon.setImageTintList(Ui.tint(color));
             label.setTextColor(color);
-            label.setTypeface(null, i == index ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            item.setBackground(i == index
-                    ? Ui.round(this, Ui.withAlpha(Ui.PRIMARY, Ui.isDark() ? 42 : 22), 16)
-                    : null);
+            label.setTypeface(null, i == target ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
     }
 

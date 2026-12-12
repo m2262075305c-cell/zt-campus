@@ -14,7 +14,6 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -62,7 +61,7 @@ public class LoginActivity extends Activity {
     private TextView passwordToggle;
 
     private TextView advanced;
-    private CheckBox agreement;
+    private GlassCheckbox agreement;
     private boolean running;
 
     /** 已同意的协议版本号；条款正文有实质变更时递增，用户需重新勾选。 */
@@ -266,10 +265,12 @@ public class LoginActivity extends Activity {
         lp.setMargins(0, Ui.dp(this, 8), 0, 0);
         row.setLayoutParams(lp);
 
-        agreement = new CheckBox(this);
+        agreement = new GlassCheckbox(this);
         agreement.setChecked(getPreferences(Context.MODE_PRIVATE).getInt(KEY_AGREEMENT, 0) >= AGREEMENT_VERSION);
-        row.addView(agreement, new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 22), Ui.dp(this, 22));
+        checkLp.rightMargin = Ui.dp(this, 8);
+        row.addView(agreement, checkLp);
 
         agreement.setContentDescription("同意隐私政策和用户使用协议");
         LinearLayout text = Ui.linear(this, true);
@@ -281,7 +282,7 @@ public class LoginActivity extends Activity {
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.setOnClickListener(v -> {
             // 点整行 = 切换勾选，扩大点击区域；点协议名时不触发（linkText 自己消费事件）。
-            agreement.setChecked(!agreement.isChecked());
+            agreement.toggle();
         });
 
         // 未勾选时登录按钮置灰；勾选/取消都要同步
@@ -324,13 +325,12 @@ public class LoginActivity extends Activity {
         TextView caption = Ui.bold(this, label, 13, Ui.TEXT);
         caption.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 7));
         parent.addView(caption);
-        EditText input = Ui.input(this, hint);
-        input.setId(View.generateViewId());
-        caption.setLabelFor(input.getId());
-        input.setInputType(inputType);
-        input.setMaxLines(1);
-        parent.addView(input);
-        return input;
+        GlassInput glassInput = new GlassInput(this, hint);
+        glassInput.editText().setId(View.generateViewId());
+        caption.setLabelFor(glassInput.editText().getId());
+        glassInput.setInputType(inputType);
+        parent.addView(glassInput);
+        return glassInput.editText();
     }
 
     /** 密码框右侧提供 48dp 的明文/密文切换，切换时保留光标位置。 */

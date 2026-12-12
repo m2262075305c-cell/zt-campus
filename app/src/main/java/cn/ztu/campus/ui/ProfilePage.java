@@ -212,18 +212,28 @@ public class ProfilePage implements Page {
     }
 
     private void confirmLogout() {
-        new AlertDialog.Builder(activity).setTitle("退出登录")
-                .setMessage("退出后不再显示姓名、班级与学号，已同步的课表与成绩仍保留在本机。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("退出", (dialog, which) -> {
-                    new cn.ztu.campus.net.ApiConfig(activity).clearSession();
-                    cn.ztu.campus.net.JwxtClient.logout();
-                    Identity.clear(activity);
-                    onShow();
-                    Toast.makeText(activity, "已退出登录", Toast.LENGTH_SHORT).show();
-                    // 1.9.11：退出登录后立即启用门禁，不留「还能继续浏览」的窗口。
-                    activity.runLoginGate();
-                }).show();
+        GlassDialog dialog = new GlassDialog(activity)
+                .title("退出登录")
+                .bodyText("退出后不再显示姓名、班级与学号，已同步的课表与成绩仍保留在本机。");
+        GlassSlideToConfirm slider = new GlassSlideToConfirm(activity);
+        slider.setLabel("滑动确认退出");
+        slider.setOnConfirmListener(() -> {
+            dialog.dismiss();
+            new cn.ztu.campus.net.ApiConfig(activity).clearSession();
+            cn.ztu.campus.net.JwxtClient.logout();
+            Identity.clear(activity);
+            onShow();
+            GlassToast.show(activity, "已退出登录");
+            activity.runLoginGate();
+        });
+        dialog.body(slider);
+        TextView cancel = Ui.text(activity, "取消", 14, Ui.MUTED);
+        cancel.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
+                Ui.dp(activity, 12), Ui.dp(activity, 8));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        Ui.selectable(cancel);
+        dialog.actions(cancel);
+        dialog.show();
     }
 
     /** 首页灵动状态条只显示真实连接与同步信息，可由用户完全关闭。 */
