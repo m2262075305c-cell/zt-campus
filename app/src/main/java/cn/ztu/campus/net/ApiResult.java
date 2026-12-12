@@ -10,6 +10,8 @@ public class ApiResult {
     public final String data;
     public final String url;
     public final long costMs;
+    /** 3xx 响应的 Location（不跟随重定向时可用）。 */
+    public String location;
 
     public ApiResult(boolean httpOk, int status, String code, String msg, String raw,
                      String data, String url, long costMs) {

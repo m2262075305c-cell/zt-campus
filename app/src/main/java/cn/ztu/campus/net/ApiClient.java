@@ -85,6 +85,7 @@ public class ApiClient {
             URL url = new URL(urlString);
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod(method);
+            conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(TIMEOUT);
             conn.setReadTimeout(TIMEOUT);
             conn.setRequestProperty("User-Agent", UA);
@@ -141,10 +142,39 @@ public class ApiClient {
             } catch (Exception ignored) {
                 // 非 JSON 响应原样保留，交给诊断页显示。
             }
-            return new ApiResult(status >= 200 && status < 400, status, code, msg, raw, data, urlString, cost);
+            ApiResult result = new ApiResult(status >= 200 && status < 400, status, code, msg, raw, data, urlString, cost);
+            try { result.location = conn.getHeaderField("Location"); } catch (Exception ignored) { }
+            return result;
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, exc.getClass().getSimpleName() + ": " + exc.getMessage(),
                     null, null, urlString, System.currentTimeMillis() - started);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * 只取一次 302 跳转的 Location，不跟随。用于把 affairCentre 的 accessToken
+     * 换成 ehall 的 Authorization 地址，再交给 WebView 打开。
+     */
+    public String resolveLocation(String fullUrl) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(fullUrl);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(TIMEOUT);
+            conn.setReadTimeout(TIMEOUT);
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("AppType", "ydxy");
+            int status = conn.getResponseCode();
+            if (status >= 300 && status < 400) {
+                return conn.getHeaderField("Location");
+            }
+            return null;
+        } catch (Exception exc) {
+            return null;
         } finally {
             if (conn != null) conn.disconnect();
         }

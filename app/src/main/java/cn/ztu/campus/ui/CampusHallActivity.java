@@ -132,8 +132,12 @@ public class CampusHallActivity extends Activity {
     }
 
     private void open(CampusApps.App app) {
+        // 都用大厅级 yyid 进入事务中心对应首页，再在大厅内选择具体事项，
+        // 避免部分事项 id 不能直接拼 URL 导致白屏。
+        String yyid = CampusApps.CAT_SERVICE.equals(category) ? "swzx-ydxy" : "ydxg";
         startActivity(new Intent(this, H5Activity.class)
                 .putExtra(H5Activity.EXTRA_TITLE, app.name)
-                .putExtra(H5Activity.EXTRA_URL, app.url));
+                .putExtra(H5Activity.EXTRA_URL, app.url)
+                .putExtra(H5Activity.EXTRA_YYID, yyid));
     }
 }

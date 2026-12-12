@@ -3,7 +3,6 @@ package cn.ztu.campus.ui;
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -13,11 +12,27 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.TextView;
 
+import org.json.JSONObject;
+
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+
+import cn.ztu.campus.net.ApiClient;
+import cn.ztu.campus.net.ApiConfig;
+
+/**
+ * 通用 H5 容器：承载 i昭院 应用页里的在线服务（办事大厅/学工大厅等）。
+ *
+ * 事务中心（affairCentre）的 accessToken 用本机登录握手的 16 字节会话密钥 AES 加密后
+ * 拼到 URL；先由原生换取服务端 302 的目标地址（携带 ehall 的 Authorization JWT），
+ * 再让 WebView 打开该地址，实现独立免登。
+ */
 public class H5Activity extends Activity {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_URL = "url";
+    public static final String EXTRA_YYID = "yyid";
 
     private WebView webView;
     private ProgressBar progress;
@@ -27,6 +42,7 @@ public class H5Activity extends Activity {
         Ui.init(this);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         String url = getIntent().getStringExtra(EXTRA_URL);
+        String yyid = getIntent().getStringExtra(EXTRA_YYID);
         if (title == null) title = "服务";
         if (url == null) url = "";
 
@@ -46,6 +62,7 @@ public class H5Activity extends Activity {
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(true);
@@ -55,19 +72,87 @@ public class H5Activity extends Activity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView view, int p) {
                 progress.setProgress(p);
-                progress.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
+                progress.setVisibility(p >= 100 ? android.view.View.GONE : android.view.View.VISIBLE);
             }
         });
-        webView.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String u) {
-                view.loadUrl(u);
-                return true;
-            }
-        });
+        webView.setWebViewClient(new WebViewClient());
         root.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
-        webView.loadUrl(url);
+        loadTarget(url, yyid);
+    }
+
+    private void loadTarget(final String url, final String yyid) {
+        if (url == null || !url.contains("/thirdpart_ydxy/affairCentre")) {
+            webView.loadUrl(url);
+            return;
+        }
+        final String original = url;
+        new Thread(() -> {
+            String target = null;
+            try {
+                String path = original.replaceFirst("^https?://[^/]+", "");
+                String authed = appendToken(path, yyid);
+                if (authed != null) {
+                    cn.ztu.campus.net.ApiResult rr = new ApiClient(new ApiConfig(this)).getRaw(authed, null);
+                    target = rr == null ? null : rr.location;
+                }
+            } catch (Throwable ignored) { }
+            final String finalTarget = target;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                webView.loadUrl(finalTarget != null ? finalTarget : original);
+            });
+        }).start();
+    }
+
+    /** 追加 accessToken 等参数。 */
+    private String appendToken(String url, String yyid) {
+        if (url.contains("accessToken=")) return url;
+        try {
+            ApiConfig cfg = new ApiConfig(this);
+            if (!cfg.hasSession()) return null;
+            ApiClient client = new ApiClient(cfg);
+            JSONObject four = new JSONObject();
+            four.put("userId", cfg.sessionUserId);
+            four.put("userType", cfg.sessionUserType);
+            four.put("sessionKey", cfg.sessionKey);
+            four.put("xxdm", cfg.schoolId);
+            String enc = client.encrypt(four.toString());
+            String sep = url.contains("?") ? "&" : "?";
+            return url + sep
+                    + "accessToken=" + URLEncoder.encode(enc, "UTF-8")
+                    + "&uniqueCode=" + URLEncoder.encode(cfg.uniqueCode == null ? "" : cfg.uniqueCode, "UTF-8")
+                    + "&yyid=" + URLEncoder.encode(yyid == null ? "" : yyid, "UTF-8")
+                    + "&client=1&type=ydxy&xxdm=" + URLEncoder.encode(cfg.schoolId == null ? "" : cfg.schoolId, "UTF-8");
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 原生跟随一次 302，取 Location（含 JWT）。 */
+    private String resolveRedirect(String authedUrl) {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(authedUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", "Dalvik/2.1.0 (Linux; U; Android 15; app.ZTCampus)");
+            conn.setRequestProperty("AppType", "ydxy");
+            int status = conn.getResponseCode();
+            String loc = conn.getHeaderField("Location");
+            android.util.Log.d("ZTC-H5", "resolve status=" + status + " loc=" + loc);
+            if (status >= 300 && status < 400 && loc != null && !loc.isEmpty()) {
+                return loc;
+            }
+            return null;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     @Override public void onBackPressed() {
