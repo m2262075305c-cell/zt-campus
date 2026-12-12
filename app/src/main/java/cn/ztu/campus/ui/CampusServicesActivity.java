@@ -100,6 +100,7 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("第三方系统", "云考平台", "在线考试平台", "考", "h5|云考平台|https://exam.ztu.edu.cn/admin/index.php?act=caslogin&mark=ZTUU&platform=wap", "云考 考试"));
         services.add(new Service("第三方系统", "实践教学管理系统", "实践教学管理", "践", "h5|实践教学管理系统|https://sxpt.ztu.edu.cn/sso/lyiotlogin/dgsx", "实践 教学 实习"));
         services.add(new Service("第三方系统", "数据填报平台", "移动端数据填报", "填", "h5|数据填报平台|https://ehall.ztu.edu.cn/tbpt/#/mobile", "数据 填报"));
+        services.add(new Service("校园生活", "校园地图", "标准地图与卫星实景，定位昭通学院", "图", "map", "地图 校园 卫星 实景 位置"));
         services.add(new Service("第三方系统", "失物招领", "校内失物招领", "失", "h5|失物招领|http://mobile.ztu.edu.cn/ydxy_commonmodule/front_end_separation", "失物 招领"));
         services.add(new Service("第三方系统", "校历", "学校校历查询", "历", "h5|校历|http://mobile.ztu.edu.cn/thirdpart_ydxy/schoolCalendar/index", "校历 日历"));
         services.add(new Service("第三方系统", "校园风光", "校园实景风光", "景", "h5|校园风光|http://mobile.ztu.edu.cn/ydxy_commonmodule/front_end_separation", "校园 风光 实景"));
@@ -196,6 +197,10 @@ public final class CampusServicesActivity extends Activity {
     private void open(Service service) {
         hideKeyboard();
         String action = service.action;
+        if ("map".equals(action)) {
+            startActivity(new Intent(this, CampusMapActivity.class));
+            return;
+        }
         if (action.startsWith("h5|")) {
             String[] p = action.split("\\|", 3);
             if (p.length == 3) {

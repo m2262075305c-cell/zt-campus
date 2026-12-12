@@ -49,6 +49,10 @@
             android:exported="false"
             android:label="全部服务" />
         <activity
+            android:name=".ui.CampusMapActivity"
+            android:exported="false"
+            android:label="校园地图" />
+        <activity
             android:name=".ui.CampusHallActivity"
             android:exported="false"
             android:label="服务大厅" />

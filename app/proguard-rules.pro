@@ -55,6 +55,9 @@
 -keep,allowoptimization class cn.ztu.campus.ui.H5Activity {
     public <init>(...);
 }
+-keep,allowoptimization class cn.ztu.campus.ui.CampusMapActivity {
+    public <init>(...);
+}
 -keep,allowoptimization class cn.ztu.campus.ui.HotWaterActivity {
     public <init>(...);
 }

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  html,body,#map{height:100%;margin:0;background:#0d1117}
+  #switch{position:fixed;top:10px;right:10px;z-index:999;display:flex;gap:6px}
+  #switch button{padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.35);
+    background:rgba(20,22,28,.78);color:#eee;font-size:13px;backdrop-filter:blur(6px)}
+  #switch button.on{background:#4493f8;border-color:#4493f8;color:#fff}
+  .leaflet-control-attribution{font-size:10px}
+</style>
+</head>
+<body>
+<div id="switch">
+  <button id="btnMap" class="on">标准地图</button>
+  <button id="btnSat">卫星实景</button>
+</div>
+<div id="map"></div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // 坐标来自 OpenStreetMap Nominatim 公益地理编码（昭通学院，类型 college）
+  var LAT = 27.3617383, LON = 103.7372548;
+  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([LAT, LON], 16);
+
+  var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '地图数据 &copy; OpenStreetMap 贡献者'
+  });
+  var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 18,
+    attribution: '影像 &copy; Esri, Maxar, Earthstar Geographics'
+  });
+  osm.addTo(map);
+  L.marker([LAT, LON]).addTo(map).bindPopup('昭通学院').openPopup();
+
+  var btnMap = document.getElementById('btnMap');
+  var btnSat = document.getElementById('btnSat');
+  btnMap.onclick = function () {
+    map.removeLayer(sat); osm.addTo(map);
+    btnMap.className = 'on'; btnSat.className = '';
+  };
+  btnSat.onclick = function () {
+    map.removeLayer(osm); sat.addTo(map);
+    btnSat.className = 'on'; btnMap.className = '';
+  };
+</script>
+</body>
+</html>
