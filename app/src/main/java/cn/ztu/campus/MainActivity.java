@@ -19,7 +19,6 @@ import cn.ztu.campus.ui.HomePage;
 import cn.ztu.campus.ui.Page;
 import cn.ztu.campus.ui.ProfilePage;
 import cn.ztu.campus.ui.SchedulePage;
-import cn.ztu.campus.ui.SweepWaveView;
 import cn.ztu.campus.ui.Ui;
 
 public class MainActivity extends Activity {
@@ -36,7 +35,6 @@ public class MainActivity extends Activity {
 
     private FrameLayout content;
     private GlassNavBar navigation;
-    private SweepWaveView sweepView;
     private LinearLayout root;
     private Page[] pages;
     private LinearLayout[] navItems;
@@ -110,13 +108,7 @@ public class MainActivity extends Activity {
         if (Ui.glassEnabled) navigationLp.setMargins(Ui.dp(this, 12), 0,
                 Ui.dp(this, 12), Ui.dp(this, 8));
         root.addView(navigation, navigationLp);
-        // 扫幕过渡层覆盖整个页面
-        FrameLayout rootFrame = new FrameLayout(this);
-        rootFrame.addView(root);
-        sweepView = new SweepWaveView(this);
-        rootFrame.addView(sweepView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(rootFrame);
+        setContentView(root);
         applyWindowInsets(root);
         int initialTab = getIntent().getIntExtra("open_tab", 0);
         switchTab(initialTab);
@@ -451,20 +443,10 @@ public class MainActivity extends Activity {
         final int target = index;
         current = target;
         if (root != null) root.setBackground(Ui.pageBackground());
-        // 扫幕过渡：波面扫过时切换内容
-        if (sweepView != null && Ui.glassEnabled) {
-            sweepView.startSweep(() -> {
-                content.removeAllViews();
-                content.addView(pages[target].view(), new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                pages[target].onShow();
-            }, null);
-        } else {
-            content.removeAllViews();
-            content.addView(pages[target].view(), new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            pages[target].onShow();
-        }
+        content.removeAllViews();
+        content.addView(pages[target].view(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        pages[target].onShow();
         // 透镜滑动
         navigation.select(target, true);
         for (int i = 0; i < navItems.length; i++) {
