@@ -20,15 +20,17 @@ import cn.ztu.campus.net.ApiConfig;
 import cn.ztu.campus.net.ApiResult;
 
 /**
- * 学工大厅 / 办事大厅：从 /api/app/allList 拉取真实服务清单并按分类展示。
+ * 办事大厅 / 学工大厅（统一入口）。
  *
- * 数据全部来自学校接口，不写死服务项；取不到时显示真实空态，不伪造内容。
- * 点击服务进入 H5 容器（事务中心免登）。清单解析在 {@link CampusApps}。
+ * 学校事务中心只支持「大厅级」免登入口，无法按单个事项直达（实测各事项 yyid 均返回空）。
+ * 因此本页作为大厅入口：展示该大厅可办理的事项清单，点击任意事项统一进入对应大厅，
+ * 再在大厅内选择办理，避免「点某事项却进入大厅首页」的标签与内容不一致。
  */
 public class CampusHallActivity extends Activity {
     public static final String EXTRA_CATEGORY = "category";
 
     private String category;
+    private String hallYyid;
     private LinearLayout list;
     private TextView status;
     private GlassBadge countBadge;
@@ -39,10 +41,10 @@ public class CampusHallActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
-        // 服务大厅含个人待办与申请信息，禁止截屏。
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         String c = getIntent().getStringExtra(EXTRA_CATEGORY);
         category = c == null ? CampusApps.CAT_SERVICE : c;
+        hallYyid = CampusApps.CAT_SERVICE.equals(category) ? "swzx-ydxy" : "ydxg";
 
         LinearLayout root = Ui.linear(this, true);
         root.setBackground(Ui.pageBackground());
@@ -57,21 +59,23 @@ public class CampusHallActivity extends Activity {
 
         body.addView(Ui.topBar(this, category, this::finish));
 
-        // 提醒：涉及截图的申请建议在 i昭院 内办理
+        // 统一入口：主按钮直接进入大厅
+        body.addView(enterCard());
+
+        // 截图提醒
         body.addView(noticeCard());
 
-        // 搜索框（玻璃输入）
-        GlassInput search = new GlassInput(this, "搜索服务名称");
+        GlassInput search = new GlassInput(this, "搜索本大厅事项");
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46));
-        searchLp.topMargin = Ui.dp(this, 6);
+        searchLp.topMargin = Ui.dp(this, 8);
         body.addView(search, searchLp);
         search.editText().addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
                 query = s.toString().trim().toLowerCase(Locale.CHINA);
-                render(false, null);
+                render();
             }
         });
 
@@ -91,15 +95,34 @@ public class CampusHallActivity extends Activity {
         load();
     }
 
-    /** 提醒卡片：需截图的申请建议去 i昭院 办理。 */
+    /** 主入口：进入大厅首页。 */
+    private View enterCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 8);
+        card.setLayoutParams(lp);
+        LinearLayout row = Ui.linear(this, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = Ui.linear(this, true);
+        text.addView(Ui.bold(this, "进入" + category, 16, Ui.TEXT));
+        text.addView(Ui.caption(this, "在「" + category + "」内统一办理与查询"));
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView btn = Ui.button(this, "进入");
+        btn.setOnClickListener(v -> openHall());
+        row.addView(btn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40)));
+        card.addView(row);
+        return card;
+    }
+
     private View noticeCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 8);
         card.setLayoutParams(lp);
-        TextView title = Ui.bold(this, "关于需要上传截图的申请", 13, Ui.TEXT);
-        card.addView(title);
+        card.addView(Ui.bold(this, "关于需要上传截图的申请", 13, Ui.TEXT));
         TextView body = Ui.caption(this,
                 "部分申请（如请假、奖助学金、贫困认定等）需要按要求上传截图或佐证材料。"
                         + "此类申请建议在「i昭院」内完成并截图，材料格式与要求以学校通知为准。");
@@ -125,20 +148,19 @@ public class CampusHallActivity extends Activity {
             }
             final List<CampusApps.App> finalApps = apps;
             final String finalError = error;
-            runOnUiThread(() -> { allApps = finalApps; render(true, finalError); });
+            runOnUiThread(() -> { allApps = finalApps; renderError(finalError); render(); });
         }).start();
     }
 
-    private void render(boolean resetBadge, String error) {
-        list.removeAllViews();
+    private void renderError(String error) {
         if (error != null && allApps.isEmpty()) {
             if (countBadge != null) countBadge.setText("离线");
-            status.setText("暂时取不到服务清单（" + error + "），请稍后重试");
-            TextView retry = Ui.outlineButton(this, "重新加载");
-            retry.setOnClickListener(v -> { status.setText("正在加载…"); load(); });
-            list.addView(retry);
-            return;
+            status.setText("暂时取不到事项清单（" + error + "），可点上方「进入」直接进大厅");
         }
+    }
+
+    private void render() {
+        list.removeAllViews();
         List<CampusApps.App> shown = CampusApps.filter(allApps, category);
         if (!query.isEmpty()) {
             List<CampusApps.App> filtered = new ArrayList<>();
@@ -148,8 +170,10 @@ public class CampusHallActivity extends Activity {
             shown = filtered;
         }
         if (countBadge != null) countBadge.setText(shown.size() + " 项");
-        status.setText(shown.isEmpty() ? "没有匹配的服务" : "");
-
+        if (shown.isEmpty() && allApps.isEmpty()) return;
+        TextView hint = Ui.caption(this, "以下为本大厅可办理事项，点击任意事项进入大厅办理：");
+        hint.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+        list.addView(hint);
         for (CampusApps.App app : shown) {
             list.addView(row(app));
         }
@@ -161,7 +185,6 @@ public class CampusHallActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
         card.setLayoutParams(lp);
-
         LinearLayout line = Ui.linear(this, false);
         line.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout text = Ui.linear(this, true);
@@ -171,27 +194,18 @@ public class CampusHallActivity extends Activity {
         }
         line.addView(text, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        boolean openable = CampusApps.openable(app);
-        line.addView(Ui.text(this, openable ? "›" : "—", 22,
-                openable ? Ui.MUTED : Ui.BORDER));
+        line.addView(Ui.text(this, "进大厅", 12, Ui.MUTED));
         card.addView(line);
-        card.setContentDescription(app.name);
-        if (openable) {
-            card.setOnClickListener(v -> open(app));
-            Ui.selectable(card);
-        } else {
-            card.setAlpha(0.55f);
-        }
+        card.setContentDescription(app.name + "，进入" + category + "办理");
+        card.setOnClickListener(v -> openHall());
+        Ui.selectable(card);
         return card;
     }
 
-    private void open(CampusApps.App app) {
-        // 都用大厅级 yyid 进入事务中心对应首页，再在大厅内选择具体事项，
-        // 避免部分事项 id 不能直接拼 URL 导致白屏。
-        String yyid = CampusApps.CAT_SERVICE.equals(category) ? "swzx-ydxy" : "ydxg";
+    private void openHall() {
         startActivity(new Intent(this, H5Activity.class)
-                .putExtra(H5Activity.EXTRA_TITLE, app.name)
-                .putExtra(H5Activity.EXTRA_URL, app.url)
-                .putExtra(H5Activity.EXTRA_YYID, yyid));
+                .putExtra(H5Activity.EXTRA_TITLE, category)
+                .putExtra(H5Activity.EXTRA_URL, "http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index")
+                .putExtra(H5Activity.EXTRA_YYID, hallYyid));
     }
 }
