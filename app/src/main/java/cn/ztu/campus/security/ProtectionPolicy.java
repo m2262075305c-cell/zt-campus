@@ -27,7 +27,23 @@ public final class ProtectionPolicy {
                                   boolean debuggable,
                                   boolean debuggerConnected,
                                   int tracerPid) {
+        return evaluate(debugBuild, signatureKnown, signatureValid, manifestPresent,
+                manifestVerified, debuggable, debuggerConnected, tracerPid, false);
+    }
+
+    public static Result evaluate(boolean debugBuild,
+                                  boolean signatureKnown,
+                                  boolean signatureValid,
+                                  boolean manifestPresent,
+                                  boolean manifestVerified,
+                                  boolean debuggable,
+                                  boolean debuggerConnected,
+                                  int tracerPid,
+                                  boolean hookDetected) {
         if (debugBuild) return new Result(true, "debug 构建，允许调试");
+        if (hookDetected) {
+            return new Result(false, "检测到注入或调试框架，请关闭后重新打开");
+        }
         if (!signatureKnown || !signatureValid) {
             return new Result(false, "安装包签名无法验证或与发布证书不一致");
         }

@@ -40,7 +40,7 @@ public final class RuntimeProtection {
         }
         return ProtectionPolicy.evaluate(false, signatureKnown, signatureValid,
                 manifestPresent, manifest.verified, debuggable,
-                Debug.isDebuggerConnected(), readTracerPid());
+                Debug.isDebuggerConnected(), readTracerPid(), HookDetect.detected(app));
     }
 
     /** 敏感 Activity 或真实资金/设备操作前的门禁；失败时不继续执行调用方代码。 */

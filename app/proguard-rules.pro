@@ -46,6 +46,15 @@
 -keep,allowoptimization class cn.ztu.campus.ui.ContactsActivity {
     public <init>(...);
 }
+-keep,allowoptimization class cn.ztu.campus.ui.CampusServicesActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.CampusHallActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.H5Activity {
+    public <init>(...);
+}
 -keep,allowoptimization class cn.ztu.campus.ui.HotWaterActivity {
     public <init>(...);
 }
@@ -104,6 +113,8 @@
 # 避免明文常量池被 strings 一把捞完。
 -repackageclasses 'o'
 -allowaccessmodification
+# 同名方法合并 + 成员名全局唯一化，进一步降低反编译可读性
+-useuniqueclassmembernames
 
 # ---- zxing core（1.9.18：扫码绑定热水设备）----
 # 只用到解码：MultiFormatReader + HybridBinarizer + PlanarYUVLuminanceSource。

@@ -82,7 +82,7 @@ public class H5Activity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         // 截图要求提醒（一次性轻提示）
-        GlassToast.show(this, "需要上传截图的申请，建议在「i昭院」内办理并截图", 2600L);
+        GlassToast.show(this, "请假等需要上传截图的申请，建议在「i昭院」内办理并截图", 2600L);
         loadTarget(url, yyid);
     }
 

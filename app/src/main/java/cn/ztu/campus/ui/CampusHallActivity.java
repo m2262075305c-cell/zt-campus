@@ -101,7 +101,7 @@ public class CampusHallActivity extends Activity {
         TextView title = Ui.bold(this, "关于需要上传截图的申请", 13, Ui.TEXT);
         card.addView(title);
         TextView body = Ui.caption(this,
-                "部分申请（如奖助学金、贫困认定等）需要按要求上传截图或佐证材料。"
+                "部分申请（如请假、奖助学金、贫困认定等）需要按要求上传截图或佐证材料。"
                         + "此类申请建议在「i昭院」内完成并截图，材料格式与要求以学校通知为准。");
         body.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(body);
