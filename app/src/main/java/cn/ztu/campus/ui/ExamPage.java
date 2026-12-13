@@ -25,6 +25,7 @@ import cn.ztu.campus.data.LocalStore;
 import cn.ztu.campus.data.Models;
 import cn.ztu.campus.data.Repository;
 import cn.ztu.campus.data.Times;
+import cn.ztu.campus.data.VoiceSpeech;
 import cn.ztu.campus.reminder.ExamSpeaker;
 import cn.ztu.campus.reminder.ReminderHelper;
 
@@ -171,7 +172,11 @@ public class ExamPage implements Page {
                     ? ExamSpeech.testSpeech()
                     : ExamSpeech.buildSpeech(upcoming.course, Times.formatExamTime(upcoming.timeMillis),
                             upcoming.room, ReminderHelper.leadHours(activity));
-            ExamSpeaker.speak(activity, text);
+            java.util.List<String> clips = upcoming == null
+                    ? VoiceSpeech.testClips()
+                    : VoiceSpeech.buildClips(upcoming.course, upcoming.timeMillis,
+                            upcoming.room, ReminderHelper.leadHours(activity));
+            ExamSpeaker.speak(activity, text, clips);
             GlassToast.show(activity, "正在播报…");
         });
         testRow.addView(testVoice);

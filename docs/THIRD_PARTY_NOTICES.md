@@ -22,6 +22,16 @@ SHA-256：`A6C301708B59A3A7CDA843CF02E7B3B0B44AFD96819F0A18890322E9868ABF28`。
 
 应用图标与其余界面均由本项目独立实现。
 
+## 内置语音片段声明（1.9.50 起）
+
+`app/src/main/assets/voice/` 下的 80 个 mp3 片段是考试提醒的兜底语音
+（设备无 TTS 引擎时播放）。这些音频在开发机上用微软 Edge 神经语音
+`zh-CN-XiaoxiaoNeural`（经 edge-tts 工具）一次性合成，再用 ffmpeg 去首尾静音、
+转码为 32kbps 单声道 mp3；生成脚本为 `tools/voicegen.py`（入口 `tools/voicegen.ps1`）。
+仅分发合成出的静态音频文件，不包含、也不复制微软的语音引擎或语音数据本身。
+edge-tts 与 ffmpeg（gyan.dev builds，GPL/LGPL）都只在开发机上作为生成/转码
+工具使用，不随应用打包；应用运行时完全不联网合成语音。
+
 ## 折射玻璃视觉参考（liquid-glass-react）
 
 第四主题「折射玻璃」参考 `rdev/liquid-glass-react` 1.1.1 的清晰中心、边缘位移、

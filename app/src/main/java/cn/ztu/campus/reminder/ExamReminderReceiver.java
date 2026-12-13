@@ -11,6 +11,7 @@ import android.os.Build;
 
 import cn.ztu.campus.R;
 import cn.ztu.campus.data.ExamSpeech;
+import cn.ztu.campus.data.VoiceSpeech;
 
 /** 接收系统闹钟：弹一条本地通知，并用手机自带的系统语音引擎播报一遍。 */
 public class ExamReminderReceiver extends BroadcastReceiver {
@@ -54,9 +55,11 @@ public class ExamReminderReceiver extends BroadcastReceiver {
         // 落盘「这条已弹」，否则下一次 rescheduleAll 会把它当成错过的提醒再补弹一次。
         if (examId != null && examAt > 0L) ReminderHelper.markFired(context, examId, examAt, lead);
 
-        // 语音播报：走系统 TextToSpeech（手机自带语音引擎），App 不内置语音包、不联网合成。
+        // 语音播报：优先走系统 TextToSpeech（手机自带语音引擎），不联网合成；
+        // 设备没有语音引擎时退回 App 自带的预置语音片段，保证提醒能出声。
         if (ReminderHelper.voiceEnabled(context)) {
-            ExamSpeaker.speak(context, ExamSpeech.buildSpeech(course, time, room, lead));
+            ExamSpeaker.speak(context, ExamSpeech.buildSpeech(course, time, room, lead),
+                    VoiceSpeech.buildClips(course, examAt, room, lead));
         }
     }
 }
