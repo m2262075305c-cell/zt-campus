@@ -129,6 +129,12 @@ public class H5Activity extends Activity {
     }
 
     private void loadTarget(final String url, final String yyid) {
+        // 独立 SPA（校园风光/意见通等）同样接受 accessToken 参数，直接带参加载。
+        if (url != null && url.contains("/h5_separation/")) {
+            String authed = appendToken(url, yyid);
+            webView.loadUrl(authed != null ? authed : url);
+            return;
+        }
         if (url == null || !url.contains("/thirdpart_ydxy/affairCentre")) {
             webView.loadUrl(url);
             return;
