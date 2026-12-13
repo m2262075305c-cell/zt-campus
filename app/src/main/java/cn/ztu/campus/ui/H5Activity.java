@@ -105,6 +105,17 @@ public class H5Activity extends Activity {
              */
             @Override public boolean onRenderProcessGone(WebView v,
                                                         android.webkit.RenderProcessGoneDetail detail) {
+                // 渲染进程已死，必须立刻移除并销毁该 WebView，
+                // 否则后续任何操作（含 Activity onDestroy）都会二次崩溃。
+                try {
+                    if (v != null) {
+                        if (v.getParent() instanceof android.view.ViewGroup) {
+                            ((android.view.ViewGroup) v.getParent()).removeView(v);
+                        }
+                        v.destroy();
+                    }
+                } catch (Throwable ignored) { }
+                if (webView == v) webView = null;
                 GlassToast.show(H5Activity.this, "页面渲染异常，请返回后重试", 2400L);
                 return true;
             }
