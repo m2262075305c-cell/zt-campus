@@ -23,6 +23,8 @@ public final class ReminderHelper {
     public static final int DEFAULT_LEAD_HOURS = 24;
     /** 可选提前量（小时）。 */
     public static final int[] LEAD_CHOICES = {1, 2, 6, 12, 24, 48};
+    /** 语音播报开关偏好键；默认开启。 */
+    public static final String KEY_VOICE = "reminder_voice";
     /**
      * 「这条提醒已经弹过」的落盘前缀。
      * 没有它的话，schedule() 里「提前量已过 → 5 秒后补弹」这个分支会在每一次
@@ -59,6 +61,15 @@ public final class ReminderHelper {
 
     public static void setLeadHours(Context context, int hours) {
         new LocalStore(context).putString(KEY_LEAD_HOURS, String.valueOf(hours));
+    }
+
+    /** 是否在弹通知的同时用系统语音引擎播报；默认开启。 */
+    public static boolean voiceEnabled(Context context) {
+        return new LocalStore(context).getBool(KEY_VOICE, true);
+    }
+
+    public static void setVoiceEnabled(Context context, boolean enabled) {
+        new LocalStore(context).putBool(KEY_VOICE, enabled);
     }
 
     /** 该考试按当前提前量应触发的时刻；已过期的返回 0。 */

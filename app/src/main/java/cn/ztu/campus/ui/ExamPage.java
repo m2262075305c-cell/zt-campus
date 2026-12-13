@@ -136,6 +136,24 @@ public class ExamPage implements Page {
         row.addView(change);
         card.addView(row);
 
+        // 语音播报开关：开启后，闹钟触发时除了弹通知，还会用系统语音引擎读一遍。
+        LinearLayout voiceRow = Ui.linear(activity, false);
+        voiceRow.setGravity(Gravity.CENTER_VERTICAL);
+        voiceRow.setPadding(0, Ui.dp(activity, 10), 0, 0);
+        LinearLayout voiceInfo = Ui.linear(activity, true);
+        voiceInfo.addView(Ui.bold(activity, "语音播报", 14, Ui.TEXT));
+        voiceInfo.addView(Ui.caption(activity, "提醒触发时用手机自带语音引擎读出考试信息"));
+        voiceRow.addView(voiceInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        GlassSwitch voiceToggle = new GlassSwitch(activity);
+        voiceToggle.setContentDescription("语音播报");
+        voiceToggle.setChecked(ReminderHelper.voiceEnabled(activity));
+        voiceToggle.setOnCheckedChangeListener((button, checked) -> {
+            ReminderHelper.setVoiceEnabled(activity, checked);
+            GlassToast.show(activity, checked ? "已开启语音播报" : "已关闭语音播报");
+        });
+        voiceRow.addView(voiceToggle);
+        card.addView(voiceRow);
+
         if (!ReminderHelper.canExact(activity)) {
             card.addView(Ui.space(activity, 10));
             TextView tip = Ui.text(activity, "系统未允许「闹钟和提醒」精确调度，提醒可能延后几分钟。", 12, Ui.ACCENT);
