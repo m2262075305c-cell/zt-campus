@@ -28,7 +28,10 @@ public class CampusHallActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        // 仅正式包禁止截屏；debug 构建放开，便于本机排查界面问题。
+        if (!cn.ztu.campus.BuildConfig.DEBUG) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
         String c = getIntent().getStringExtra(EXTRA_CATEGORY);
         category = c == null ? CampusApps.CAT_SERVICE : c;
         final String hallYyid = CampusApps.CAT_SERVICE.equals(category) ? "swzx-ydxy" : "ydxg";

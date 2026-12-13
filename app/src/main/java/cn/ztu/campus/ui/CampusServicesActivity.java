@@ -84,15 +84,15 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("办事与学工", "办事大厅", "事务办理、网信报修、一卡通等在线服务", "办", "hall:办事大厅", "办事 事务 报修 大厅"));
         services.add(new Service("办事与学工", "学工大厅", "请假、奖助学金、贫困认定、迎新离校等", "学", "hall:学工大厅", "学工 请假 奖助 资助 大厅"));
         // ---- 学工大厅内的事项（进入学工大厅办理）----
-        services.add(new Service("学工服务", "我的待办", "查看待办与待阅事务", "待", "h5|我的待办|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-wddb", "待办 我的 事务"));
-        services.add(new Service("学工服务", "请假申请", "提交请假申请", "假", "h5|请假申请|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-xsqj", "请假 申请"));
-        services.add(new Service("学工服务", "请假管理", "查看与管理请假记录", "理", "h5|请假管理|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-xsqjgl", "请假 管理"));
-        services.add(new Service("学工服务", "请假凭证", "查看请假凭证", "证", "h5|请假凭证|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-qjpz", "请假 凭证"));
-        services.add(new Service("学工服务", "助学金查询", "查询助学金发放情况", "助", "h5|助学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-zxjxs", "助学金 查询"));
-        services.add(new Service("学工服务", "奖学金查询", "查询奖学金获得情况", "奖", "h5|奖学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-jxjxs", "奖学金 查询"));
-        services.add(new Service("学工服务", "贫困认定查询", "查询贫困认定结果", "困", "h5|贫困认定查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-knsxs", "贫困 认定 查询"));
-        services.add(new Service("学工服务", "勤工助学", "勤工助学岗位与申请", "勤", "h5|勤工助学|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-qgzx", "勤工 助学"));
-        services.add(new Service("学工服务", "违纪处分", "查看违纪处分信息", "纪", "h5|违纪处分|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-wjcf", "违纪 处分"));
+        services.add(new Service("学工服务", "我的待办", "查看待办与待阅事务", "待", "h5|我的待办|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-wddb", "待办 我的 事务"));
+        services.add(new Service("学工服务", "请假申请", "提交请假申请", "假", "h5|请假申请|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-xsqj", "请假 申请"));
+        services.add(new Service("学工服务", "请假管理", "查看与管理请假记录", "理", "h5|请假管理|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-xsqjgl", "请假 管理"));
+        services.add(new Service("学工服务", "请假凭证", "查看请假凭证", "证", "h5|请假凭证|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-qjpz", "请假 凭证"));
+        services.add(new Service("学工服务", "助学金查询", "查询助学金发放情况", "助", "h5|助学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-zxjxs", "助学金 查询"));
+        services.add(new Service("学工服务", "奖学金查询", "查询奖学金获得情况", "奖", "h5|奖学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-jxjxs", "奖学金 查询"));
+        services.add(new Service("学工服务", "贫困认定查询", "查询贫困认定结果", "困", "h5|贫困认定查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-knsxs", "贫困 认定 查询"));
+        services.add(new Service("学工服务", "勤工助学", "勤工助学岗位与申请", "勤", "h5|勤工助学|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-qgzx", "勤工 助学"));
+        services.add(new Service("学工服务", "违纪处分", "查看违纪处分信息", "纪", "h5|违纪处分|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-wjcf", "违纪 处分"));
         // ---- 第三方系统（直接打开各自登录页，首次需登录一次）----
         services.add(new Service("第三方系统", "心理服务系统", "心理健康服务用户端", "心", "h5|心理服务系统|https://xljk.ztu.edu.cn/user/web-v2/sso", "心理 健康 咨询"));
         services.add(new Service("第三方系统", "安全中心", "统一身份安全中心", "安", "h5|安全中心|https://cas.ztu.edu.cn/ydaq/#/home", "安全 密码 中心"));

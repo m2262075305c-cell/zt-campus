@@ -41,7 +41,10 @@ public class H5Activity extends Activity {
         super.onCreate(savedInstanceState);
         Ui.init(this);
         // 事务中心含个人待办与申请，禁止截屏。
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        // 仅正式包禁止截屏；debug 构建放开，便于本机排查界面问题。
+        if (!cn.ztu.campus.BuildConfig.DEBUG) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         String url = getIntent().getStringExtra(EXTRA_URL);
         String yyid = getIntent().getStringExtra(EXTRA_YYID);
