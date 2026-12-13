@@ -99,7 +99,7 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("第三方系统", "实验室安全管理", "实验室安全准入与管理", "实", "h5|实验室安全管理|https://lab.ztu.edu.cn/central-login", "实验室 安全"));
         services.add(new Service("第三方系统", "云考平台", "在线考试平台", "考", "h5|云考平台|https://exam.ztu.edu.cn/admin/index.php?act=caslogin&mark=ZTUU&platform=wap", "云考 考试"));
         services.add(new Service("第三方系统", "实践教学管理系统", "实践教学管理", "践", "h5|实践教学管理系统|https://sxpt.ztu.edu.cn/sso/lyiotlogin/dgsx", "实践 教学 实习"));
-        services.add(new Service("第三方系统", "数据填报平台", "移动端数据填报", "填", "h5|数据填报平台|https://ehall.ztu.edu.cn/tbpt/#/mobile", "数据 填报"));
+        services.add(new Service("第三方系统", "数据填报平台", "移动端数据填报（在事务中心内免登打开）", "填", "h5|数据填报平台|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|tbpt_ydxy", "数据 填报"));
         services.add(new Service("校园生活", "校园地图", "标准地图与卫星实景，定位昭通学院", "图", "map", "地图 校园 卫星 实景 位置"));
         // 失物招领/校园风光/意见通 指向 ydxy 通用模块（front_end_separation / thirdAuth），
         // 实测返回 400 系统异常，进不去，故不展示，避免点了报错。

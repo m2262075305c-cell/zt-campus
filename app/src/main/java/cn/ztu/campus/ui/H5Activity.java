@@ -1,6 +1,7 @@
 package cn.ztu.campus.ui;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -80,7 +81,34 @@ public class H5Activity extends Activity {
                 progress.setVisibility(p >= 100 ? android.view.View.GONE : android.view.View.VISIBLE);
             }
         });
-        webView.setWebViewClient(new WebViewClient());
+        // 页面加载失败时给出提示，避免白屏被误认为闪退。
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                if (u != null && (u.startsWith("http://") || u.startsWith("https://"))) {
+                    v.loadUrl(u);
+                    return true;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)));
+                } catch (Throwable ignored) { }
+                return true;
+            }
+            @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest req,
+                                                  android.webkit.WebResourceError err) {
+                if (req != null && req.isForMainFrame()) {
+                    GlassToast.show(H5Activity.this, "页面加载失败，请检查网络后重试", 2200L);
+                }
+            }
+            /**
+             * WebView 渲染进程崩溃时，系统默认会结束整个应用（表现为闪退）。
+             * 返回 true 表示已处理，应用继续存活，只提示用户重试。
+             */
+            @Override public boolean onRenderProcessGone(WebView v,
+                                                        android.webkit.RenderProcessGoneDetail detail) {
+                GlassToast.show(H5Activity.this, "页面渲染异常，请返回后重试", 2400L);
+                return true;
+            }
+        });
         root.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
