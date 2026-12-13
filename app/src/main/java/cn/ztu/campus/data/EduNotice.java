@@ -62,6 +62,17 @@ public final class EduNotice {
         return null;
     }
 
+    /**
+     * 详情链接统一升级为 https：学校 RSS 里给的是明文 http，
+     * 而应用的网络安全策略只允许少数主机走明文，直接打开会被系统拦截。
+     */
+    public static String secureLink(String link) {
+        if (link == null) return "";
+        String s = link.trim();
+        if (s.startsWith("http://")) return "https://" + s.substring(7);
+        return s;
+    }
+
     /** RSS 日期形如 "Thu, 3 Dec 2026 07:48:01 GMT"，取 yyyy-MM-dd 展示。 */
     static String fmtDate(String raw) {
         if (raw == null) return "";

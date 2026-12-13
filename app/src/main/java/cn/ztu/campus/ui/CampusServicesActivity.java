@@ -84,15 +84,15 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("办事与学工", "办事大厅", "事务办理、网信报修、一卡通等在线服务", "办", "hall:办事大厅", "办事 事务 报修 大厅"));
         services.add(new Service("办事与学工", "学工大厅", "请假、奖助学金、贫困认定、迎新离校等", "学", "hall:学工大厅", "学工 请假 奖助 资助 大厅"));
         // ---- 学工大厅内的事项（进入学工大厅办理）----
-        services.add(new Service("学工服务", "我的待办", "查看待办与待阅事务", "待", "hall:学工大厅", "待办 我的 事务"));
-        services.add(new Service("学工服务", "请假申请", "提交请假申请", "假", "hall:学工大厅", "请假 申请"));
-        services.add(new Service("学工服务", "请假管理", "查看与管理请假记录", "理", "hall:学工大厅", "请假 管理"));
-        services.add(new Service("学工服务", "请假凭证", "查看请假凭证", "证", "hall:学工大厅", "请假 凭证"));
-        services.add(new Service("学工服务", "助学金查询", "查询助学金发放情况", "助", "hall:学工大厅", "助学金 查询"));
-        services.add(new Service("学工服务", "奖学金查询", "查询奖学金获得情况", "奖", "hall:学工大厅", "奖学金 查询"));
-        services.add(new Service("学工服务", "贫困认定查询", "查询贫困认定结果", "困", "hall:学工大厅", "贫困 认定 查询"));
-        services.add(new Service("学工服务", "勤工助学", "勤工助学岗位与申请", "勤", "hall:学工大厅", "勤工 助学"));
-        services.add(new Service("学工服务", "违纪处分", "查看违纪处分信息", "纪", "hall:学工大厅", "违纪 处分"));
+        services.add(new Service("学工服务", "我的待办", "查看待办与待阅事务", "待", "h5|我的待办|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-wddb", "待办 我的 事务"));
+        services.add(new Service("学工服务", "请假申请", "提交请假申请", "假", "h5|请假申请|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-xsqj", "请假 申请"));
+        services.add(new Service("学工服务", "请假管理", "查看与管理请假记录", "理", "h5|请假管理|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-xsqjgl", "请假 管理"));
+        services.add(new Service("学工服务", "请假凭证", "查看请假凭证", "证", "h5|请假凭证|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-qjpz", "请假 凭证"));
+        services.add(new Service("学工服务", "助学金查询", "查询助学金发放情况", "助", "h5|助学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-zxjxs", "助学金 查询"));
+        services.add(new Service("学工服务", "奖学金查询", "查询奖学金获得情况", "奖", "h5|奖学金查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-jxjxs", "奖学金 查询"));
+        services.add(new Service("学工服务", "贫困认定查询", "查询贫困认定结果", "困", "h5|贫困认定查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-knsxs", "贫困 认定 查询"));
+        services.add(new Service("学工服务", "勤工助学", "勤工助学岗位与申请", "勤", "h5|勤工助学|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-qgzx", "勤工 助学"));
+        services.add(new Service("学工服务", "违纪处分", "查看违纪处分信息", "纪", "h5|违纪处分|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydXg-wjcf", "违纪 处分"));
         // ---- 第三方系统（直接打开各自登录页，首次需登录一次）----
         services.add(new Service("第三方系统", "心理服务系统", "心理健康服务用户端", "心", "h5|心理服务系统|https://xljk.ztu.edu.cn/user/web-v2/sso", "心理 健康 咨询"));
         services.add(new Service("第三方系统", "安全中心", "统一身份安全中心", "安", "h5|安全中心|https://cas.ztu.edu.cn/ydaq/#/home", "安全 密码 中心"));
@@ -101,10 +101,10 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("第三方系统", "实践教学管理系统", "实践教学管理", "践", "h5|实践教学管理系统|https://sxpt.ztu.edu.cn/sso/lyiotlogin/dgsx", "实践 教学 实习"));
         services.add(new Service("第三方系统", "数据填报平台", "移动端数据填报", "填", "h5|数据填报平台|https://ehall.ztu.edu.cn/tbpt/#/mobile", "数据 填报"));
         services.add(new Service("校园生活", "校园地图", "标准地图与卫星实景，定位昭通学院", "图", "map", "地图 校园 卫星 实景 位置"));
-        services.add(new Service("第三方系统", "失物招领", "校内失物招领", "失", "h5|失物招领|http://mobile.ztu.edu.cn/ydxy_commonmodule/front_end_separation", "失物 招领"));
+        // 失物招领/校园风光/意见通 指向 ydxy 通用模块（front_end_separation / thirdAuth），
+        // 实测返回 400 系统异常，进不去，故不展示，避免点了报错。
         services.add(new Service("第三方系统", "校历", "学校校历查询", "历", "h5|校历|http://mobile.ztu.edu.cn/thirdpart_ydxy/schoolCalendar/index", "校历 日历"));
-        services.add(new Service("第三方系统", "校园风光", "校园实景风光", "景", "h5|校园风光|http://mobile.ztu.edu.cn/ydxy_commonmodule/front_end_separation", "校园 风光 实景"));
-        services.add(new Service("第三方系统", "意见通", "校内意见建议反馈", "意", "h5|意见通|http://mobile.ztu.edu.cn/ydxy_commonmodule/front_end_separation", "意见 反馈 建议"));
+
         services.add(new Service("学习", "周课表", "查看整周课程、切换教学周", "▦", "tab_schedule", "课表 课程 周次"));
         services.add(new Service("学习", "成绩查询", "按学期查看成绩、GPA 与分布", "↗", "tab_grades", "成绩 分数 绩点"));
         services.add(new Service("学习", "考试安排", "考试时间、地点与本地提醒", "◷", "tab_exam", "考试 考场 提醒"));
@@ -202,11 +202,13 @@ public final class CampusServicesActivity extends Activity {
             return;
         }
         if (action.startsWith("h5|")) {
-            String[] p = action.split("\\|", 3);
-            if (p.length == 3) {
-                startActivity(new Intent(this, H5Activity.class)
+            String[] p = action.split("\\|", 4);
+            if (p.length >= 3) {
+                Intent intent = new Intent(this, H5Activity.class)
                         .putExtra(H5Activity.EXTRA_TITLE, p[1])
-                        .putExtra(H5Activity.EXTRA_URL, p[2]));
+                        .putExtra(H5Activity.EXTRA_URL, p[2]);
+                if (p.length == 4) intent.putExtra(H5Activity.EXTRA_YYID, p[3]);
+                startActivity(intent);
             }
             return;
         }

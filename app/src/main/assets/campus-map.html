@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="leaflet/leaflet.css"/>
 <style>
   html,body,#map{height:100%;margin:0;background:#0d1117}
   #switch{position:fixed;top:10px;right:10px;z-index:999;display:flex;gap:6px}
@@ -19,7 +19,7 @@
   <button id="btnSat">卫星实景</button>
 </div>
 <div id="map"></div>
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="leaflet/leaflet.js"></script>
 <script>
   // 学校坐标：WGS-84 来自 OpenStreetMap Nominatim（27.3617383, 103.7372548）。
   // 国内底图（高德）使用 GCJ-02 加密坐标，这里做标准纠偏，避免标记偏移。

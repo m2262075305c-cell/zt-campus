@@ -291,7 +291,8 @@ public class HomePage implements Page {
             card.setOnClickListener(v -> activity.startActivity(
                     new android.content.Intent(activity, H5Activity.class)
                             .putExtra(H5Activity.EXTRA_TITLE, "教务通知")
-                            .putExtra(H5Activity.EXTRA_URL, item.link)));
+                            .putExtra(H5Activity.EXTRA_URL,
+                                    cn.ztu.campus.data.EduNotice.secureLink(item.link))));
             Ui.selectable(card);
         }
         card.setContentDescription(item.title);
