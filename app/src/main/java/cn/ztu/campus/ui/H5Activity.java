@@ -22,6 +22,7 @@ import java.net.URLEncoder;
 
 import cn.ztu.campus.net.ApiClient;
 import cn.ztu.campus.net.ApiConfig;
+import cn.ztu.campus.net.ApiResult;
 
 /**
  * 通用 H5 容器：承载 i昭院 应用页里的在线服务（办事大厅/学工大厅等）。
@@ -129,10 +130,29 @@ public class H5Activity extends Activity {
     }
 
     private void loadTarget(final String url, final String yyid) {
-        // 独立 SPA（校园风光/意见通等）同样接受 accessToken 参数，直接带参加载。
+        // 独立 SPA（校园风光/意见通等）：与 i昭院 一致，先请求 springboard，
+        // 它返回 302，Location 里已带好本次会话凭据（index.html#/?<token>）。
         if (url != null && url.contains("/h5_separation/")) {
-            String authed = appendToken(url, yyid);
-            webView.loadUrl(authed != null ? authed : url);
+            final String original = url;
+            new Thread(() -> {
+                String target = null;
+                try {
+                    ApiConfig cfg = new ApiConfig(this);
+                    ApiClient client = new ApiClient(cfg);
+                    if (cfg.hasSession() && yyid != null && !yyid.isEmpty()) {
+                        ApiResult r = client.get("/api/lapp/springboard?yyid="
+                                + java.net.URLEncoder.encode(yyid, "UTF-8"));
+                        if (r != null && r.location != null && !r.location.isEmpty()) {
+                            target = r.location;
+                        }
+                    }
+                } catch (Throwable ignored) { }
+                final String finalTarget = target;
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    webView.loadUrl(finalTarget != null ? finalTarget : original);
+                });
+            }).start();
             return;
         }
         if (url == null || !url.contains("/thirdpart_ydxy/affairCentre")) {
