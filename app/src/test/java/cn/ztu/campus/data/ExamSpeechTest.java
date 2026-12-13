@@ -56,4 +56,13 @@ public class ExamSpeechTest {
         assertTrue(s.contains("高等数学考试"));
         assertTrue(s.contains("地点 考场A"));
     }
+
+    @Test
+    public void testSpeech_isHonestDemo() {
+        String s = ExamSpeech.testSpeech();
+        assertTrue(s.startsWith("语音播报测试"));
+        assertTrue(s.contains("课程") && s.contains("时间") && s.contains("地点"));
+        // 试听兜底文案不许虚构具体考试：不应出现课程名/地点样的具体内容。
+        assertFalse(s.contains("考试，"));
+    }
 }

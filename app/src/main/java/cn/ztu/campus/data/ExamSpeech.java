@@ -29,4 +29,12 @@ public final class ExamSpeech {
         return "考试提醒。" + leadText(leadHours) + "，" + name + "考试" + when
                 + "，地点 " + where + "。请提前准备好证件与考试用品。";
     }
+
+    /**
+     * 试听文案：没有即将到来的考试可念时，试听按钮念这句。
+     * 明确声明这是测试，不虚构任何考试安排（遵守「不伪造数据」）。
+     */
+    public static String testSpeech() {
+        return "语音播报测试。考试提醒触发时，会像这样读出课程、时间与地点。";
+    }
 }

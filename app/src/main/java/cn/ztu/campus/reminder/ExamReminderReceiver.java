@@ -8,10 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
-
-import java.util.Locale;
 
 import cn.ztu.campus.R;
 import cn.ztu.campus.data.ExamSpeech;
@@ -60,42 +56,7 @@ public class ExamReminderReceiver extends BroadcastReceiver {
 
         // 语音播报：走系统 TextToSpeech（手机自带语音引擎），App 不内置语音包、不联网合成。
         if (ReminderHelper.voiceEnabled(context)) {
-            speak(context, ExamSpeech.buildSpeech(course, time, room, lead));
-        }
-    }
-
-    /**
-     * 系统 TTS 播报。引擎初始化是异步的，必须在 OnInitListener 里设置语言并播报，
-     * 提前调用 speak 会被丢弃；播完或出错立刻 shutdown 释放引擎连接。
-     * 没有任何可用语音引擎时静默跳过（通知此时已经弹出，不受影响）。
-     */
-    private static void speak(Context context, final String text) {
-        final Context app = context.getApplicationContext();
-        try {
-            // 数组持有器：OnInitListener 回调在构造返回后才触发，那时引用已就位。
-            final TextToSpeech[] holder = new TextToSpeech[1];
-            holder[0] = new TextToSpeech(app, status -> {
-                final TextToSpeech tts = holder[0];
-                if (tts == null) return;
-                if (status != TextToSpeech.SUCCESS) {
-                    // 引擎没起来：连接也要释放，否则每次提醒都会泄漏一个绑定。
-                    tts.shutdown();
-                    return;
-                }
-                int lang = tts.setLanguage(Locale.CHINESE);
-                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts.shutdown();
-                    return;
-                }
-                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "exam_reminder");
-            });
-            holder[0].setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String utteranceId) { }
-                @Override public void onDone(String utteranceId) { if (holder[0] != null) holder[0].shutdown(); }
-                @Override public void onError(String utteranceId) { if (holder[0] != null) holder[0].shutdown(); }
-            });
-        } catch (Exception ignored) {
-            // 引擎不可用：静默跳过。
+            ExamSpeaker.speak(context, ExamSpeech.buildSpeech(course, time, room, lead));
         }
     }
 }

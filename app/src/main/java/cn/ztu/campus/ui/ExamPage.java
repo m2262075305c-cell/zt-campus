@@ -20,10 +20,12 @@ import java.util.Locale;
 import java.util.Set;
 
 import cn.ztu.campus.MainActivity;
+import cn.ztu.campus.data.ExamSpeech;
 import cn.ztu.campus.data.LocalStore;
 import cn.ztu.campus.data.Models;
 import cn.ztu.campus.data.Repository;
 import cn.ztu.campus.data.Times;
+import cn.ztu.campus.reminder.ExamSpeaker;
 import cn.ztu.campus.reminder.ReminderHelper;
 
 /**
@@ -153,6 +155,27 @@ public class ExamPage implements Page {
         });
         voiceRow.addView(voiceToggle);
         card.addView(voiceRow);
+
+        // 试听：马上念一遍。有即将到来的考试就念最近一场（与真实提醒同一条
+        // 文案与发声路径），没有就念测试说明，不虚构考试安排。
+        LinearLayout testRow = Ui.linear(activity, false);
+        testRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        testRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        TextView testVoice = Ui.outlineButton(activity, "试听播报");
+        testVoice.setOnClickListener(v -> {
+            Models.Exam upcoming = null;
+            for (Models.Exam exam : exams) {
+                if (Times.daysUntil(exam.timeMillis) >= 0) { upcoming = exam; break; }
+            }
+            String text = upcoming == null
+                    ? ExamSpeech.testSpeech()
+                    : ExamSpeech.buildSpeech(upcoming.course, Times.formatExamTime(upcoming.timeMillis),
+                            upcoming.room, ReminderHelper.leadHours(activity));
+            ExamSpeaker.speak(activity, text);
+            GlassToast.show(activity, "正在播报…");
+        });
+        testRow.addView(testVoice);
+        card.addView(testRow);
 
         if (!ReminderHelper.canExact(activity)) {
             card.addView(Ui.space(activity, 10));
