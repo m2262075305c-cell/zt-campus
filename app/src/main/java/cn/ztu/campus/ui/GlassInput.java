@@ -27,6 +27,9 @@ public class GlassInput extends FrameLayout {
         editText.setSingleLine(true);
         editText.setBackground(null);
         editText.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 40), 0);
+        // 与 Ui.input 一致的最小高度：FrameLayout 是 wrap_content，MATCH_PARENT 的
+        // 子输入框首轮只按内容高度（约 19dp）测量，必须自己撑到整框高度。
+        editText.setMinHeight(Ui.dp(context, 46));
         addView(editText, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -64,7 +67,14 @@ public class GlassInput extends FrameLayout {
 
     @Override protected void onMeasure(int wSpec, int hSpec) {
         super.onMeasure(wSpec, hSpec);
-        if (getMeasuredHeight() < Ui.dp(getContext(), 46))
-            setMeasuredDimension(getMeasuredWidth(), Ui.dp(getContext(), 46));
+        int min = Ui.dp(getContext(), 46);
+        if (getMeasuredHeight() < min) {
+            int w = getMeasuredWidth();
+            setMeasuredDimension(w, min);
+            // 兜底：setMeasuredDimension 发生在 super.onMeasure 之后，MATCH_PARENT 的
+            // 子输入框不会自动重测，手动按最终高度补一次，否则框的下半部分点不到输入区。
+            editText.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(min, MeasureSpec.EXACTLY));
+        }
     }
 }
