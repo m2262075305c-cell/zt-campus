@@ -35,6 +35,8 @@ public class H5Activity extends Activity {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_YYID = "yyid";
+    /** 免登换票失败时的回退地址（通常是目标系统自己的登录页）。 */
+    public static final String EXTRA_FALLBACK_URL = "fallback_url";
 
     private WebView webView;
     private ProgressBar progress;
@@ -138,6 +140,8 @@ public class H5Activity extends Activity {
                 String target = null;
                 try {
                     ApiConfig cfg = new ApiConfig(this);
+                    // 会话可能已过期：先尝试静默续期，再取 springboard。
+                    cn.ztu.campus.net.SessionRenewer.tryRenew(cfg);
                     ApiClient client = new ApiClient(cfg);
                     if (cfg.hasSession() && yyid != null && !yyid.isEmpty()) {
                         ApiResult r = client.get("/api/lapp/springboard?yyid="
@@ -155,22 +159,42 @@ public class H5Activity extends Activity {
             }).start();
             return;
         }
-        if (url == null || !url.contains("/thirdpart_ydxy/affairCentre")) {
+        // 事务中心（affairCentre）与 CAS 中介（cas/index?lightUrl=…）走同一套换票协议：
+        // accessToken=AES(JSON{userId,userType,sessionKey,xxdm})，原生 GET 拿 302 Location，
+        // 再让 WebView 打开 Location。cas 中介覆盖心理/安全中心/实验室/云考/实践教学等
+        // 第三方系统；换票失败时回退到系统自身登录页（EXTRA_FALLBACK_URL）。
+        boolean broker = url != null && (url.contains("/thirdpart_ydxy/affairCentre")
+                || url.contains("/thirdpart_ydxy/cas/"));
+        if (!broker) {
             webView.loadUrl(url);
             return;
         }
         final String original = url;
+        final String fallback = getIntent().getStringExtra(EXTRA_FALLBACK_URL);
         new Thread(() -> {
             String target = null;
             try {
+                ApiConfig cfg = new ApiConfig(this);
+                // 先静默续期（有凭据时），保证 accessToken 里的 sessionKey 是活的。
+                cn.ztu.campus.net.SessionRenewer.tryRenew(cfg);
                 String path = original.replaceFirst("^https?://[^/]+", "");
                 String authed = appendToken(path, yyid);
                 if (authed != null) {
-                    cn.ztu.campus.net.ApiResult rr = new ApiClient(new ApiConfig(this)).getRaw(authed, null);
-                    target = rr == null ? null : rr.location;
+                    cn.ztu.campus.net.ApiResult rr = new ApiClient(cfg).getRaw(authed, null);
+                    String loc = rr == null ? null : rr.location;
+                    if (loc != null && !loc.isEmpty()) {
+                        // 少数中介会回相对路径，按本平台主机补全。
+                        target = loc.startsWith("/")
+                                ? "http://mobile.ztu.edu.cn" + loc : loc;
+                    }
+                    // 只记成败与状态码，不记 URL（Location 里带会话凭据）。
+                    android.util.Log.d("ZTC-H5", "broker yyid=" + yyid
+                            + " http=" + (rr == null ? -1 : rr.status)
+                            + " ticket=" + (target != null));
                 }
             } catch (Throwable ignored) { }
-            final String finalTarget = target;
+            final String finalTarget = target != null ? target
+                    : (fallback != null && !fallback.isEmpty() ? fallback : original);
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 webView.loadUrl(finalTarget != null ? finalTarget : original);

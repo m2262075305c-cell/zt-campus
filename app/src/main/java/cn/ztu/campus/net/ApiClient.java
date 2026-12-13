@@ -34,13 +34,21 @@ public class ApiClient {
     private static final String DEFAULT_CT = "application/json;charset=UTF-8";
 
     private final ApiConfig config;
+    /** 续期器内部发起的登录请求要置 true，避免登录失败又触发续期造成递归。 */
+    private boolean suppressRenewal;
 
     public ApiClient(ApiConfig config) {
         this.config = config;
     }
 
+    /** 仅供 {@link SessionRenewer}：拿到一个不做自动续期的客户端。 */
+    ApiClient suppressingRenewal() {
+        this.suppressRenewal = true;
+        return this;
+    }
+
     public ApiResult get(String path) {
-        return request("GET", path, null, null, null, null, true, true);
+        return request("GET", path, null, null, null, null, true, true, true);
     }
 
     /** GET 加密参数：参数 JSON → AES → base64 → 放入唯一 data 参数。 */
@@ -51,30 +59,30 @@ public class ApiClient {
         } catch (Exception ignored) {
             // 密钥不可用时退化为无参数 GET，由服务端返回明确错误。
         }
-        return request("GET", path, null, query, null, null, false, true);
+        return request("GET", path, null, query, null, null, false, true, true);
     }
 
     public ApiResult postJson(String path, String jsonBody) {
-        return request("POST", path, jsonBody, null, null, null, true, true);
+        return request("POST", path, jsonBody, null, null, null, true, true, true);
     }
 
     public ApiResult postForm(String path, String query) {
-        return request("POST", path, null, query, null, null, false, true);
+        return request("POST", path, null, query, null, null, false, true, true);
     }
 
     /** 握手专用：不做 AES、不带 Token/Unique-Code，只带自定义头。 */
     public ApiResult postRaw(String path, String body, Map<String, String> extraHeaders, String contentType) {
-        return request("POST", path, body, null, extraHeaders, contentType, false, false);
+        return request("POST", path, body, null, extraHeaders, contentType, false, false, false);
     }
 
     /** 握手专用 GET。 */
     public ApiResult getRaw(String path, Map<String, String> extraHeaders) {
-        return request("GET", path, null, null, extraHeaders, null, false, false);
+        return request("GET", path, null, null, extraHeaders, null, false, false, false);
     }
 
     private ApiResult request(String method, String path, String body, String query,
                               Map<String, String> extraHeaders, String contentType,
-                              boolean encryptBody, boolean sendToken) {
+                              boolean encryptBody, boolean sendToken, boolean allowRenewal) {
         String urlString = config.url(path);
         if (query != null && query.length() > 0) {
             urlString += (urlString.contains("?") ? "&" : "?") + query;
@@ -144,6 +152,14 @@ public class ApiClient {
             }
             ApiResult result = new ApiResult(status >= 200 && status < 400, status, code, msg, raw, data, urlString, cost);
             try { result.location = conn.getHeaderField("Location"); } catch (Exception ignored) { }
+            // 会话失效（1000/0006）且本机存了续期凭据：静默重登一次后原样重试。
+            // 重试只允许一次（allowRenewal=false 进递归），失败就按未登录原样返回。
+            if (allowRenewal && sendToken && !suppressRenewal
+                    && cn.ztu.campus.data.SessionRenewalPolicy.isSessionExpired(code)
+                    && SessionRenewer.tryRenew(config)) {
+                return request(method, path, body, query, extraHeaders, contentType,
+                        encryptBody, sendToken, false);
+            }
             return result;
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, exc.getClass().getSimpleName() + ": " + exc.getMessage(),

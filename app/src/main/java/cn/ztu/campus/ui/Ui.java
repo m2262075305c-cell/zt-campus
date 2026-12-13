@@ -40,13 +40,15 @@ public final class Ui {
     public static final String THEME_OBSIDIAN_GOLD = "obsidian_gold";
     // 存储键沿用 pink_glass，保证上一版少女粉用户升级后仍停留在这套主题。
     public static final String THEME_SAKURA_GLASS = "pink_glass";
+    public static final String THEME_BAMBOO_GLASS = "bamboo_glass";
     public static final String THEME_PREF = "interface_theme";
     public static final String ISLAND_PREF = "dynamic_island_enabled";
     private static final String[] THEME_IDS = {
             THEME_GLASS, THEME_LIGHT, THEME_DARK, THEME_REFRACTION, THEME_GOLD,
-            THEME_OBSIDIAN_GOLD, THEME_SAKURA_GLASS};
+            THEME_OBSIDIAN_GOLD, THEME_SAKURA_GLASS, THEME_BAMBOO_GLASS};
     private static final String[] THEME_NAMES = {
-            "液态玻璃", "清爽浅色", "静谧深色", "折射玻璃", "尊贵金", "星曜暗金", "樱花粉"};
+            "液态玻璃", "清爽浅色", "静谧深色", "折射玻璃", "尊贵金", "星曜暗金", "樱花粉",
+            "竹青"};
     private static final String[] THEME_DESCRIPTIONS = {
             "柔光背景、半透明卡片与细腻高光描边",
             "纯白卡片、清晰边界，适合长时间阅读",
@@ -54,7 +56,8 @@ public final class Ui {
             "深色环境、边缘折射、轻色散与按压回弹",
             "深棕金渐变、香槟金描边与柔和暖光",
             "星曜石黑底、低饱和暗金与细碎星光",
-            "樱花瓣、奶白液态玻璃与圆润高光"
+            "樱花瓣、奶白液态玻璃与圆润高光",
+            "浅竹青底、竹叶装饰与半透明白玻璃"
     };
 
     public static int PRIMARY = Color.rgb(21, 107, 120);
@@ -180,6 +183,10 @@ public final class Ui {
             return new int[]{Color.rgb(247, 201, 216), Color.rgb(255, 242, 246),
                     Color.rgb(196, 104, 135), Color.rgb(81, 48, 61)};
         }
+        if (THEME_BAMBOO_GLASS.equals(theme)) {
+            return new int[]{Color.rgb(223, 240, 229), Color.rgb(247, 251, 248),
+                    Color.rgb(27, 128, 93), Color.rgb(28, 43, 36)};
+        }
         return new int[]{Color.rgb(211, 230, 252), Color.rgb(240, 231, 252),
                 Color.rgb(21, 107, 120), Color.WHITE};
     }
@@ -191,6 +198,8 @@ public final class Ui {
         Drawable base;
         if (THEME_SAKURA_GLASS.equals(theme)) {
             base = new SakuraBackgroundDrawable(dp(context, 14));
+        } else if (THEME_BAMBOO_GLASS.equals(theme)) {
+            base = new BambooBackgroundDrawable(dp(context, 14));
         } else {
             GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{colors[0], colors[1], colors[2]});
@@ -198,7 +207,8 @@ public final class Ui {
             base = gradient;
         }
         if (!THEME_REFRACTION.equals(theme) && !THEME_GOLD.equals(theme)
-                && !THEME_OBSIDIAN_GOLD.equals(theme) && !THEME_SAKURA_GLASS.equals(theme)) {
+                && !THEME_OBSIDIAN_GOLD.equals(theme) && !THEME_SAKURA_GLASS.equals(theme)
+                && !THEME_BAMBOO_GLASS.equals(theme)) {
             return base;
         }
         Drawable material;
@@ -207,6 +217,8 @@ public final class Ui {
                     THEME_OBSIDIAN_GOLD.equals(theme));
         } else if (THEME_SAKURA_GLASS.equals(theme)) {
             material = new GlassDrawable(dp(context, 12), dp(context, 1), false, true);
+        } else if (THEME_BAMBOO_GLASS.equals(theme)) {
+            material = new GlassDrawable(dp(context, 12), dp(context, 1), false, false, true);
         } else {
             material = new RefractionGlassDrawable(dp(context, 12), dp(context, 1));
         }
@@ -231,7 +243,7 @@ public final class Ui {
     private static void applyPalette() {
         glassEnabled = THEME_GLASS.equals(currentTheme) || THEME_REFRACTION.equals(currentTheme)
                 || THEME_GOLD.equals(currentTheme) || THEME_OBSIDIAN_GOLD.equals(currentTheme)
-                || THEME_SAKURA_GLASS.equals(currentTheme);
+                || THEME_SAKURA_GLASS.equals(currentTheme) || THEME_BAMBOO_GLASS.equals(currentTheme);
         if (THEME_DARK.equals(currentTheme)) {
             PRIMARY = Color.rgb(45, 157, 151);
             PRIMARY_DARK = Color.rgb(7, 25, 34);
@@ -348,6 +360,29 @@ public final class Ui {
                     0xFF9A5B4B, 0xFF396B5B, 0xFF9C4963};
             return;
         }
+        if (THEME_BAMBOO_GLASS.equals(currentTheme)) {
+            PRIMARY = Color.rgb(27, 128, 93);
+            PRIMARY_DARK = Color.rgb(15, 91, 66);
+            ACCENT = Color.rgb(185, 138, 46);
+            BG = Color.rgb(244, 250, 246);
+            TEXT = Color.rgb(28, 43, 36);
+            MUTED = Color.rgb(104, 128, 116);
+            BORDER = Color.rgb(210, 230, 219);
+            SURFACE = Color.rgb(253, 255, 254);
+            GREEN = Color.rgb(38, 148, 104);
+            RED = Color.rgb(206, 86, 72);
+            BLUE = Color.rgb(74, 122, 148);
+            SHEET = Color.rgb(231, 243, 236);
+            GRADIENT_END = Color.rgb(47, 148, 110);
+            backgroundTop = Color.rgb(223, 240, 229);
+            backgroundMid = Color.rgb(233, 245, 238);
+            backgroundBottom = Color.rgb(244, 250, 246);
+            COURSE_BG = new int[]{0xFFE0F2E7, 0xFFE8F1E2, 0xFFF6EFDD,
+                    0xFFE2F0F0, 0xFFF0E8DD, 0xFFE9F3E4};
+            COURSE_FG = new int[]{0xFF147050, 0xFF5B7A23, 0xFFA06A1F,
+                    0xFF1F6E7A, 0xFF8A5A2B, 0xFF3E7A3A};
+            return;
+        }
         PRIMARY = Color.rgb(21, 107, 120);
         PRIMARY_DARK = Color.rgb(14, 78, 89);
         ACCENT = Color.rgb(196, 119, 43);
@@ -380,6 +415,9 @@ public final class Ui {
         if (THEME_SAKURA_GLASS.equals(currentTheme)) {
             return new SakuraBackgroundDrawable();
         }
+        if (THEME_BAMBOO_GLASS.equals(currentTheme)) {
+            return new BambooBackgroundDrawable();
+        }
         return new AmbientBackgroundDrawable(backgroundTop, backgroundMid, backgroundBottom,
                 withAlpha(PRIMARY, glassEnabled ? 28 : 15),
                 withAlpha(isDark() ? BLUE : Color.rgb(151, 125, 211), glassEnabled ? 25 : 10));
@@ -398,6 +436,7 @@ public final class Ui {
     /** 输入框提示色。 */
     public static int hint() {
         if (THEME_SAKURA_GLASS.equals(currentTheme)) return Color.rgb(176, 132, 149);
+        if (THEME_BAMBOO_GLASS.equals(currentTheme)) return Color.rgb(120, 146, 132);
         if (THEME_OBSIDIAN_GOLD.equals(currentTheme)) return Color.rgb(133, 124, 105);
         if (THEME_GOLD.equals(currentTheme)) return Color.rgb(156, 143, 117);
         return isDark() ? Color.rgb(124, 148, 159) : Color.rgb(155, 168, 175);
@@ -427,6 +466,9 @@ public final class Ui {
         for (int i = 0; i < radiiDp.length; i++) radii[i] = dp(context, radiiDp[i]);
         if (THEME_SAKURA_GLASS.equals(currentTheme)) {
             return new SakuraBackgroundDrawable(true, radii);
+        }
+        if (THEME_BAMBOO_GLASS.equals(currentTheme)) {
+            return new BambooBackgroundDrawable(true, radii);
         }
         GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 brandGradient());

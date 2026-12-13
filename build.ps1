@@ -1,4 +1,4 @@
-# 使用本机工作区内的缓存，避免写入系统临时目录。
+﻿# 使用本机工作区内的缓存，避免写入系统临时目录。
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 

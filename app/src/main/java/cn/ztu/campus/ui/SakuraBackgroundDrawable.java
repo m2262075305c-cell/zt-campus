@@ -18,6 +18,7 @@ import java.util.Random;
 public final class SakuraBackgroundDrawable extends Drawable {
     private static final int PETAL_COUNT = 18;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int drawableAlpha = 255;
     private final boolean brand;
     private final float[] corners;
     private final float[] petalX = new float[PETAL_COUNT];
@@ -54,6 +55,9 @@ public final class SakuraBackgroundDrawable extends Drawable {
         float w = getBounds().width();
         float h = getBounds().height();
         if (w <= 0f || h <= 0f) return;
+        // 花瓣会把 paint 的 alpha 留在低值，下一帧底色渐变必须先恢复不透明，
+        // 否则底色会透出窗口底色（深色主题切回浅色时表现为整页发暗）。
+        paint.setAlpha(drawableAlpha);
         int save = canvas.save();
         if (corners != null) {
             clipPath.reset();
@@ -121,7 +125,7 @@ public final class SakuraBackgroundDrawable extends Drawable {
         canvas.restoreToCount(save);
     }
 
-    @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+    @Override public void setAlpha(int alpha) { drawableAlpha = alpha; paint.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }

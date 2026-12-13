@@ -277,6 +277,7 @@ public class ApiSettingsActivity extends Activity {
                 new SchoolApi(new ApiClient(config)).logout();
             } catch (Exception ignored) { }
             config.clearSession();
+            cn.ztu.campus.net.SessionRenewer.reset();
             cn.ztu.campus.net.JwxtClient.logout();
             cn.ztu.campus.data.Identity.clear(this);
             ui.post(() -> {

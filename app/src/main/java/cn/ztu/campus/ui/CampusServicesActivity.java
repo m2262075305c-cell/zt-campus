@@ -93,12 +93,13 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("学工服务", "贫困认定查询", "查询贫困认定结果", "困", "h5|贫困认定查询|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-knsxs", "贫困 认定 查询"));
         services.add(new Service("学工服务", "勤工助学", "勤工助学岗位与申请", "勤", "h5|勤工助学|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-qgzx", "勤工 助学"));
         services.add(new Service("学工服务", "违纪处分", "查看违纪处分信息", "纪", "h5|违纪处分|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|ydxg-wjcf", "违纪 处分"));
-        // ---- 第三方系统（直接打开各自登录页，首次需登录一次）----
-        services.add(new Service("第三方系统", "心理服务系统", "心理健康服务用户端", "心", "h5|心理服务系统|https://xljk.ztu.edu.cn/user/web-v2/sso", "心理 健康 咨询"));
-        services.add(new Service("第三方系统", "安全中心", "统一身份安全中心", "安", "h5|安全中心|https://cas.ztu.edu.cn/ydaq/#/home", "安全 密码 中心"));
-        services.add(new Service("第三方系统", "实验室安全管理", "实验室安全准入与管理", "实", "h5|实验室安全管理|https://lab.ztu.edu.cn/central-login", "实验室 安全"));
-        services.add(new Service("第三方系统", "云考平台", "在线考试平台", "考", "h5|云考平台|https://exam.ztu.edu.cn/admin/index.php?act=caslogin&mark=ZTUU&platform=wap", "云考 考试"));
-        services.add(new Service("第三方系统", "实践教学管理系统", "实践教学管理", "践", "h5|实践教学管理系统|https://sxpt.ztu.edu.cn/sso/lyiotlogin/dgsx", "实践 教学 实习"));
+        // ---- 第三方系统（1.9.49 起先走移动平台 cas 中介换票免登；失败回退系统自身登录页）----
+        // 动作格式：h5|标题|中介地址（含 lightUrl）|yyid|回退地址
+        services.add(new Service("第三方系统", "心理服务系统", "学校账号免登；失败时打开系统登录页", "心", "h5|心理服务系统|http://mobile.ztu.edu.cn/thirdpart_ydxy/cas/index?lightUrl=https%3A%2F%2Fxljk.ztu.edu.cn%2Fuser%2Fweb-v2%2Fsso|dsf-xlcpyhd|https://xljk.ztu.edu.cn/user/web-v2/sso", "心理 健康 咨询"));
+        services.add(new Service("第三方系统", "安全中心", "学校账号免登；失败时打开系统登录页", "安", "h5|安全中心|http://mobile.ztu.edu.cn/thirdpart_ydxy/cas/index?lightUrl=https%3A%2F%2Fcas.ztu.edu.cn%2Fydaq%2F%23%2Fhome|aqzx|https://cas.ztu.edu.cn/ydaq/#/home", "安全 密码 中心"));
+        services.add(new Service("第三方系统", "实验室安全管理", "学校账号免登；失败时打开系统登录页", "实", "h5|实验室安全管理|http://mobile.ztu.edu.cn/thirdpart_ydxy/cas/index?lightUrl=https%3A%2F%2Flab.ztu.edu.cn%2Fcentral-login|dsf-sssgl|https://lab.ztu.edu.cn/central-login", "实验室 安全"));
+        services.add(new Service("第三方系统", "云考平台", "学校账号免登；失败时打开系统登录页", "考", "h5|云考平台|http://mobile.ztu.edu.cn/thirdpart_ydxy/cas/index?lightUrl=https%3A%2F%2Fexam.ztu.edu.cn%2Fadmin%2Findex.php%3Fact%3Dcaslogin%26mark%3DZTUU%26platform%3Dwap|dsf-rzyk|https://exam.ztu.edu.cn/admin/index.php?act=caslogin&mark=ZTUU&platform=wap", "云考 考试"));
+        services.add(new Service("第三方系统", "实践教学管理系统", "学校账号免登；失败时打开系统登录页", "践", "h5|实践教学管理系统|http://mobile.ztu.edu.cn/thirdpart_ydxy/cas/index?lightUrl=https%3A%2F%2Fsxpt.ztu.edu.cn%2Fsso%2Flyiotlogin%2Fdgsx|dsf-xjjxglxt|https://sxpt.ztu.edu.cn/sso/lyiotlogin/dgsx", "实践 教学 实习"));
         services.add(new Service("第三方系统", "数据填报平台", "移动端数据填报（在事务中心内免登打开）", "填", "h5|数据填报平台|http://mobile.ztu.edu.cn/thirdpart_ydxy/affairCentre/index|tbpt_ydxy", "数据 填报"));
         services.add(new Service("校园生活", "校园地图", "标准地图与卫星实景，定位昭通学院", "图", "map", "地图 校园 卫星 实景 位置"));
         services.add(new Service("校园生活", "校园风光", "校园实景风光", "景", "h5|校园风光|http://mobile.ztu.edu.cn/h5_separation/campus_scenery/index.html|campus_scenery_new", "校园 风光 实景 图片"));
@@ -204,12 +205,16 @@ public final class CampusServicesActivity extends Activity {
             return;
         }
         if (action.startsWith("h5|")) {
-            String[] p = action.split("\\|", 4);
+            String[] p = action.split("\\|", 5);
             if (p.length >= 3) {
                 Intent intent = new Intent(this, H5Activity.class)
                         .putExtra(H5Activity.EXTRA_TITLE, p[1])
                         .putExtra(H5Activity.EXTRA_URL, p[2]);
                 if (p.length == 4) intent.putExtra(H5Activity.EXTRA_YYID, p[3]);
+                if (p.length == 5) {
+                    intent.putExtra(H5Activity.EXTRA_YYID, p[3]);
+                    intent.putExtra(H5Activity.EXTRA_FALLBACK_URL, p[4]);
+                }
                 startActivity(intent);
             }
             return;

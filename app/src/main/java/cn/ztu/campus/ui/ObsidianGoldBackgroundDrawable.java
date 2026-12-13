@@ -16,6 +16,7 @@ import java.util.Random;
 public final class ObsidianGoldBackgroundDrawable extends Drawable {
     private static final int STAR_COUNT = 32;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int drawableAlpha = 255;
     private final float[] starX = new float[STAR_COUNT];
     private final float[] starY = new float[STAR_COUNT];
     private final float[] starRadius = new float[STAR_COUNT];
@@ -34,6 +35,8 @@ public final class ObsidianGoldBackgroundDrawable extends Drawable {
         float w = getBounds().width();
         float h = getBounds().height();
         if (w <= 0f || h <= 0f) return;
+        // 星光会把 paint 的 alpha 留在低值，下一帧底色渐变必须先恢复不透明。
+        paint.setAlpha(drawableAlpha);
         paint.setShader(new LinearGradient(0f, 0f, w * 0.16f, h,
                 new int[]{0xFF070807, 0xFF12110D, 0xFF080908},
                 new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
@@ -68,7 +71,7 @@ public final class ObsidianGoldBackgroundDrawable extends Drawable {
         canvas.drawRect(getBounds(), paint);
     }
 
-    @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+    @Override public void setAlpha(int alpha) { drawableAlpha = alpha; paint.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }

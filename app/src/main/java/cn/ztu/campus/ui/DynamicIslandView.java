@@ -35,8 +35,10 @@ public final class DynamicIslandView extends FrameLayout {
         expandedHeight = Ui.dp(context, 104);
 
         boolean sakura = Ui.THEME_SAKURA_GLASS.equals(Ui.theme());
+        boolean bamboo = Ui.THEME_BAMBOO_GLASS.equals(Ui.theme());
         android.graphics.drawable.Drawable background = Ui.round(context,
-                sakura ? Color.rgb(103, 48, 69) : Color.rgb(8, 15, 20), 28,
+                sakura ? Color.rgb(103, 48, 69) : bamboo ? Color.rgb(13, 66, 47)
+                        : Color.rgb(8, 15, 20), 28,
                 Ui.withAlpha(Color.WHITE, 36), 1);
         setBackground(background);
         setClickable(true);

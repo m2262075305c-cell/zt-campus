@@ -63,6 +63,8 @@ public final class StartupSplashView extends View {
         int width = getWidth();
         int height = getHeight();
         if (width == 0 || height == 0) return;
+        // 上一帧的文字绘制会把 paint 的 alpha 留在低值，底色渐变前先恢复不透明。
+        paint.setAlpha(255);
         paint.setShader(background);
         canvas.drawRect(0, 0, width, height, paint);
         paint.setShader(null);

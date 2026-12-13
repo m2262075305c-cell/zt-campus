@@ -51,7 +51,7 @@
 minSdk        26（Android 8.0）
 targetSdk     35（Android 15）
 构建          Gradle 8.14.5 + AGP 8.11.1
-包体积        851 KB（release，含混淆）
+包体积        1.34 MB（release，含混淆）
 持久化        原生 SharedPreferences + JSON
 网络           HttpURLConnection + 自建协议加解密
 ```
@@ -145,7 +145,7 @@ release 构建需要你自己的签名密钥。在 `app/build.gradle` 里配置�
 ./gradlew :app:testDebugUnitTest
 ```
 
-212 项测试，覆盖时间解析、学号脱敏、跳转策略、版本比较、下载镜像与摘要、热水订单状态恢复、充值签名与支付结果、协议字符串、发布清单与运行时保护逻辑等纯函数。
+343 项测试，覆盖时间解析、学号脱敏、跳转策略、版本比较、下载镜像与摘要、热水订单状态恢复、充值签名与支付结果、协议字符串、会话续期策略、发布清单与运行时保护逻辑等纯函数。
 
 ---
 

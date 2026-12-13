@@ -52,6 +52,16 @@ public class ApiConfig {
     public String className;
     public String department;
     public boolean useEncryption;
+    /**
+     * 登录密码（可选，1.9.49 起用于会话静默续期）。
+     *
+     * 仅当用户在登录页勾选「自动续期」时才落盘，且只经 {@link SecurePrefs}
+     * 用 Keystore 不可导出密钥加密保存，与 sessionKey 同级保护；
+     * 退出登录（{@link #clearSession()}）时一并清除，绝不保留。
+     */
+    public String loginPassword;
+    /** 会话过期时是否允许用已存密码自动重新登录（默认开，登录页可关）。 */
+    public boolean autoRelogin;
 
     private final SharedPreferences prefs;
     private final SecurePrefs secure;
@@ -75,6 +85,8 @@ public class ApiConfig {
         className = prefs.getString("className", "");
         department = prefs.getString("department", "");
         useEncryption = prefs.getBoolean("useEncryption", true);
+        loginPassword = secure.getSecret("loginPassword", "");
+        autoRelogin = prefs.getBoolean("autoRelogin", true);
         migratePlaintextSecrets();
     }
 
@@ -87,7 +99,7 @@ public class ApiConfig {
      */
     private void migratePlaintextSecrets() {
         boolean needSave = false;
-        for (String key : new String[]{"sessionKey", "aesKey", "accessToken"}) {
+        for (String key : new String[]{"sessionKey", "aesKey", "accessToken", "loginPassword"}) {
             String stored;
             try {
                 stored = prefs.getString(key, null);
@@ -123,11 +135,29 @@ public class ApiConfig {
                 .putString("userName", userName == null ? "" : userName)
                 .putString("className", className == null ? "" : className)
                 .putString("department", department == null ? "" : department)
-                .putBoolean("useEncryption", useEncryption);
+                .putBoolean("useEncryption", useEncryption)
+                .putBoolean("autoRelogin", autoRelogin);
         secure.putSecret(editor, "aesKey", aesKeyBase64);
         secure.putSecret(editor, "accessToken", accessToken);
         secure.putSecret(editor, "sessionKey", sessionKey);
+        secure.putSecret(editor, "loginPassword", loginPassword);
         editor.apply();
+    }
+
+    /** 记住/更新自动续期凭据；enabled=false 时把已存密码一起抹掉。 */
+    public void applyReloginPreference(boolean enabled, String password) {
+        autoRelogin = enabled;
+        loginPassword = enabled ? (password == null ? "" : password) : "";
+        save();
+    }
+
+    /** 是否具备静默续期的全部前提：开关、账号、密码、设备密钥。 */
+    public boolean canAutoRelogin() {
+        return autoRelogin
+                && sessionUserId != null && !sessionUserId.isEmpty()
+                && loginPassword != null && !loginPassword.isEmpty()
+                && uniqueCode != null && !uniqueCode.isEmpty()
+                && aesKeyBase64 != null && !aesKeyBase64.isEmpty();
     }
 
     public void applySession(Session session) {
@@ -149,6 +179,9 @@ public class ApiConfig {
         sessionUserType = "";
         sessionKey = "";
         accessToken = "";
+        // 退出登录必须同时抹掉续期凭据，否则下一次同步会把会话悄悄登回来，
+        // 「退出登录」就成了摆设。
+        loginPassword = "";
         // 身份字段一起清掉，避免退出登录后「我的」仍显示上一次的姓名/班级/院系。
         userName = "";
         className = "";

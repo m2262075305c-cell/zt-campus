@@ -220,6 +220,7 @@ public class ProfilePage implements Page {
         slider.setOnConfirmListener(() -> {
             dialog.dismiss();
             new cn.ztu.campus.net.ApiConfig(activity).clearSession();
+            cn.ztu.campus.net.SessionRenewer.reset();
             cn.ztu.campus.net.JwxtClient.logout();
             Identity.clear(activity);
             onShow();
@@ -425,6 +426,7 @@ public class ProfilePage implements Page {
                 .setPositiveButton("重置", (dialog, which) -> {
                     cn.ztu.campus.net.ApiConfig cfg = new cn.ztu.campus.net.ApiConfig(activity);
                     cfg.clearSession();
+                    cn.ztu.campus.net.SessionRenewer.reset();
                     cn.ztu.campus.net.JwxtClient.logout();
                     new cn.ztu.campus.data.HotWaterStore(activity).clear();
                     cn.ztu.campus.data.HotWaterSessionStore.clearAll(activity);

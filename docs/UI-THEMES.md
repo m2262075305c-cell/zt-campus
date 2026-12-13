@@ -1,6 +1,6 @@
 # 界面主题与灵动状态条
 
-最近更新：2026-12-10，新增「折射玻璃」「尊贵金」「星曜暗金」与「樱花粉」主题。
+最近更新：2026-12-13，新增「竹青」主题，并修复深色主题切回浅色主题后页面底色发暗的问题。
 
 整体功能分布、搜索、统一返回、无障碍和滚动位置优化见 `docs/UX-REVIEW.md`。
 
@@ -17,6 +17,7 @@
 | 尊贵金 | 深棕金渐变背景、暖白正文、香槟金描边、棕金卡片与柔和暖光 |
 | 星曜暗金 | 星曜石黑底、低饱和暗金、黑金卡片与固定细碎星光 |
 | 樱花粉 | 浅樱粉与奶白渐变、樱花瓣装饰、圆润液态玻璃与按压回弹 |
+| 竹青 | 浅竹青渐变底、固定竹叶装饰、深竹青品牌头与半透明白玻璃 |
 
 「首页灵动状态条」可独立关闭。它是应用首页内部的胶囊控件，不申请悬浮窗权限；
 点按后展开真实教务连接、教学周和最近同步摘要，再次点按收起，宽高、详情透明度和
@@ -37,6 +38,7 @@
 - `ui/GoldGlassDrawable.java`：尊贵金与星曜暗金共用的金属玻璃，分别使用棕金和黑金材质。
 - `ui/ObsidianGoldBackgroundDrawable.java`：星曜暗金的黑曜石渐变、暗金光晕与固定星光。
 - `ui/SakuraBackgroundDrawable.java`：樱花粉的奶白柔光、固定花瓣和品牌头樱花装饰。
+- `ui/BambooBackgroundDrawable.java`：竹青的浅绿渐变、柔光和固定竹叶簇（品牌头为深绿变体）。
 - `ui/DynamicIslandView.java`：应用内灵动状态条及展开/收起动画。
 - `ui/HomePage.java`：接入真实教务状态与同步摘要。
 - `ui/ProfilePage.java`：主题预览选择器和状态条开关。
@@ -97,6 +99,30 @@
 验证截图位于 `artifacts/`：`theme-sakura-glass-home.png`、`theme-sakura-glass-schedule.png`、
 `theme-sakura-glass-profile.png`。截图未关闭 App 的
 `FLAG_SECURE`。
+
+### 2026-12-13 第八主题验证
+
+- 主题选择器提供八项；「竹青」内部存储键为 `bamboo_glass`，选择后摘要显示「竹青 · 点击预览并切换」。
+- 竹青采用浅竹青页面渐变、固定种子竹叶、深竹青品牌头与绿调玻璃描边；灵动岛胶囊为深绿。
+- 首页、课表、我的与主题选择器显示正常；覆盖安装并冷启动后保持所选主题。
+- JVM 回归：`OK (343 tests)`；release APK 构建、覆盖安装成功。
+
+#### 背景透明度残留修复（同轮完成）
+
+- 现象：从深色主题直接切换到樱花粉/竹青后，卡片之间区域透出深色窗口底色
+  （实测约为 80% 不透明度的 `#0A141C`），分组标题深字压在暗底上几乎不可读。
+- 根因：`SakuraBackgroundDrawable` / `BambooBackgroundDrawable` /
+  `ObsidianGoldBackgroundDrawable` 的花瓣/竹叶/星光用 `Paint.setColor` 留下低 alpha，
+  而下一帧底色渐变只重设 shader 不重设 alpha，导致第二帧起底色只剩约 15%~22% 不透明度。
+  浅色窗口下只是底色偏淡不易察觉；深色主题切回浅色时窗口底色还是深色，问题就显形。
+  （液态玻璃/折射/尊贵金底色不走 `setColor`，天然免疫；课表页自建背景只画一帧，也不显。）
+- 修复：三个背景 Drawable 在 `draw()` 开头恢复保存的不透明度；`StartupSplashView`
+  同样修复（动画中途文字留下的低 alpha 会让启动页底色透出窗口）。
+- 验证：修复后冷启动尊贵金（深色窗口）→ 内联切竹青，页面底实测 `#EAF5EF`，
+  与竹青冷启动完全一致；樱花粉同样路径复核正常。
+
+验证截图位于 `artifacts/`：`theme-bamboo-glass-home.png`、`theme-bamboo-glass-schedule.png`、
+`theme-bamboo-glass-profile.png`。截图未关闭 App 的 `FLAG_SECURE`。
 
 ## 真机验收
 

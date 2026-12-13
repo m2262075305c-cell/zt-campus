@@ -62,6 +62,7 @@ public class LoginActivity extends Activity {
 
     private TextView advanced;
     private GlassCheckbox agreement;
+    private GlassCheckbox relogin;
     private boolean running;
 
     /** 已同意的协议版本号；条款正文有实质变更时递增，用户需重新勾选。 */
@@ -131,9 +132,12 @@ public class LoginActivity extends Activity {
             if (!TextUtils.isEmpty(probePass)) password.setText(probePass);
         }
 
-        TextView privacy = Ui.caption(this, "密码只用于本次登录，不会保存。");
+        TextView privacy = Ui.caption(this,
+                "勾选「自动续期」后，密码仅用 Android Keystore 加密保存在本机，"
+                        + "用于会话过期后自动重新登录；不勾选则密码只用于本次登录，不会保存。");
         privacy.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         form.addView(privacy);
+        form.addView(reloginRow());
         form.addView(agreementRow());
 
         login = new Button(this);
@@ -298,6 +302,31 @@ public class LoginActivity extends Activity {
         login.setText(running ? "正在登录…" : "登录并同步");
     }
 
+    /** 自动续期勾选：默认开；勾选即授权把密码加密留在本机用于静默重登。 */
+    private View reloginRow() {
+        LinearLayout row = Ui.linear(this, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(this, 8), 0, 0);
+        row.setLayoutParams(lp);
+
+        relogin = new GlassCheckbox(this);
+        relogin.setChecked(config.autoRelogin);
+        LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 22), Ui.dp(this, 22));
+        checkLp.rightMargin = Ui.dp(this, 8);
+        row.addView(relogin, checkLp);
+
+        relogin.setContentDescription("自动续期，保存密码以便会话过期后自动重新登录");
+        LinearLayout text = Ui.linear(this, true);
+        text.addView(Ui.caption(this, "自动续期（推荐）"));
+        text.addView(Ui.caption(this, "会话过期后自动重新登录，省去反复输密码"));
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.setOnClickListener(v -> relogin.toggle());
+        return row;
+    }
+
     /** 一段带下划线、可点击的协议名称。 */
     private TextView linkText(String label, Runnable open) {
         TextView t = Ui.text(this, label, 13, Ui.PRIMARY);
@@ -402,6 +431,7 @@ public class LoginActivity extends Activity {
         password.setEnabled(false);
         passwordToggle.setEnabled(false);
         agreement.setEnabled(false);
+        relogin.setEnabled(false);
         error.setText("");
         error.setVisibility(View.GONE);
         hideKeyboard();
@@ -441,6 +471,9 @@ public class LoginActivity extends Activity {
                 finishFailure("登录未成功，请稍后重试", "登录成功但响应中没有 sessionKey");
                 return;
             }
+            // 登录成功才落续期凭据：勾了就加密保存密码，没勾就把旧的抹掉。
+            config.applyReloginPreference(relogin.isChecked(), pass);
+            cn.ztu.campus.net.SessionRenewer.reset();
             Repository repository = new Repository(this);
             progress("正在同步课表…");
             Repository.SyncReport report = repository.sync();
@@ -493,6 +526,7 @@ public class LoginActivity extends Activity {
             password.setEnabled(true);
             passwordToggle.setEnabled(true);
             agreement.setEnabled(true);
+            relogin.setEnabled(true);
             progressRow.setVisibility(View.GONE);
             error.setText(message);
             error.setVisibility(View.VISIBLE);
