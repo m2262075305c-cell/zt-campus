@@ -30,6 +30,8 @@
 # 两个广播接收器同理（BootReceiver 收开机/改时间，ExamReminderReceiver 收闹钟）。
 -keep public class cn.ztu.campus.reminder.ExamReminderReceiver { *; }
 -keep public class cn.ztu.campus.reminder.BootReceiver { *; }
+# 桌面课表由 launcher/AppWidgetManager 按 manifest 类名实例化。
+-keep public class cn.ztu.campus.widget.ScheduleWidgetProvider { *; }
 
 # ---- 入口 Activity：类名必须保（系统按 manifest 名启动），成员可以混淆 ----
 # 注意这里**不用 public *;**：只保类名与无参构造，
@@ -38,6 +40,9 @@
     public <init>(...);
 }
 -keep,allowoptimization class cn.ztu.campus.ui.CasLoginActivity {
+    public <init>(...);
+}
+-keep,allowoptimization class cn.ztu.campus.ui.WechatLoginActivity {
     public <init>(...);
 }
 -keep,allowoptimization class cn.ztu.campus.ui.ApiSettingsActivity {

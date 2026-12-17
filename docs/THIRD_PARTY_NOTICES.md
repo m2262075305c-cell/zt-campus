@@ -85,6 +85,15 @@ Canvas 独立实现几何边缘带与渐变高光，未引入 React、WebView �
 
 腾讯安全验证页面按其 Web 接入协议加载 `https://turing.captcha.qcloud.com/TCaptcha.js`，
 仅在用户主动使用雨课堂验证码或密码登录时访问，不随应用打包腾讯 SDK。
+## 移动平台短信与微信认证说明（1.9.51 起）
+
+短信登录协议依据学校 i昭院客户端的协议分析与既有本地样本交叉核对：
+`/open/auth/SendSms` 请求仅含 `{phone}`，`/open/auth/loginBySms` 请求仅含
+`{userId, code}`；实现为独立 Java 代码，没有复制或打包学校客户端代码、加固库、
+微信 SDK、图片或品牌资源。微信扫码界面由本应用独立实现，直接调用学校 CAS 的
+`CreateQRcode`、`wx/CheckScan` 与 `v1/tickets`，二维码、登录态和票据均来自学校；
+扫码/授权由用户在微信完成，应用不内置他人 AppID，也不伪造 OAuth code。
+
 ## 后续维护要求
 
 如果未来增加 Retrofit、Room、Glide、Material Components、课程解析器等依赖，需要在本文件补充：组件名、版本、来源、许可证与完整许可证文本，并检查各许可证之间的兼容性。

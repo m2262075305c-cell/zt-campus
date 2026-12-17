@@ -59,6 +59,23 @@ public class LoginActivity extends Activity {
     private TextView progress;
     private TextView error;
     private TextView passwordToggle;
+    private TextView accountCaption;
+    private TextView passwordCaption;
+    private TextView loginModeTitle;
+    private TextView loginModeSubtitle;
+    private TextView privacyNote;
+    private View reloginContainer;
+    private TextView smsToggle;
+    private TextView wechatLogin;
+    private boolean smsMode;
+    private boolean sendingCode;
+    private long smsCooldownUntil;
+    private final Runnable cooldownTick = new Runnable() {
+        @Override public void run() {
+            updateSendCodeState();
+            if (smsMode && smsCooldownUntil > System.currentTimeMillis()) ui.postDelayed(this, 1000L);
+        }
+    };
 
     private TextView advanced;
     private GlassCheckbox agreement;
@@ -66,7 +83,7 @@ public class LoginActivity extends Activity {
     private boolean running;
 
     /** 已同意的协议版本号；条款正文有实质变更时递增，用户需重新勾选。 */
-    private static final int AGREEMENT_VERSION = 3;
+    private static final int AGREEMENT_VERSION = 4;
     private static final String KEY_AGREEMENT = "agreement_version";
 
     @Override
@@ -98,11 +115,13 @@ public class LoginActivity extends Activity {
         form.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20));
         LinearLayout formTitle = Ui.linear(this, false);
         formTitle.setGravity(Gravity.CENTER_VERTICAL);
-        formTitle.addView(Ui.bold(this, "账号登录", 18, Ui.TEXT),
+        loginModeTitle = Ui.bold(this, "账号登录", 18, Ui.TEXT);
+        formTitle.addView(loginModeTitle,
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         formTitle.addView(Ui.pill(this, "移动平台", Ui.withAlpha(Ui.PRIMARY, 20), Ui.PRIMARY));
         form.addView(formTitle);
         TextView formSubtitle = Ui.caption(this, "使用学号和学校移动平台密码");
+        loginModeSubtitle = formSubtitle;
         formSubtitle.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 12));
         form.addView(formSubtitle);
 
@@ -132,12 +151,13 @@ public class LoginActivity extends Activity {
             if (!TextUtils.isEmpty(probePass)) password.setText(probePass);
         }
 
-        TextView privacy = Ui.caption(this,
+        privacyNote = Ui.caption(this,
                 "勾选「自动续期」后，密码仅用 Android Keystore 加密保存在本机，"
                         + "用于会话过期后自动重新登录；不勾选则密码只用于本次登录，不会保存。");
-        privacy.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
-        form.addView(privacy);
-        form.addView(reloginRow());
+        privacyNote.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        form.addView(privacyNote);
+        reloginContainer = reloginRow();
+        form.addView(reloginContainer);
         form.addView(agreementRow());
 
         login = new Button(this);
@@ -155,6 +175,21 @@ public class LoginActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         loginLp.topMargin = Ui.dp(this, 12);
         form.addView(login, loginLp);
+
+        LinearLayout alternatives = Ui.linear(this, false);
+        alternatives.setGravity(Gravity.CENTER);
+        alternatives.setPadding(0, Ui.dp(this, 12), 0, 0);
+        smsToggle = Ui.text(this, "短信验证码登录", 14, Ui.PRIMARY);
+        smsToggle.setGravity(Gravity.CENTER);
+        smsToggle.setContentDescription("切换到短信验证码登录");
+        smsToggle.setOnClickListener(v -> setSmsMode(!smsMode));
+        alternatives.addView(smsToggle, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
+        wechatLogin = Ui.text(this, "微信快捷登录", 14, Ui.PRIMARY);
+        wechatLogin.setGravity(Gravity.CENTER);
+        wechatLogin.setOnClickListener(v -> startWechatLogin());
+        alternatives.addView(wechatLogin, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
+        form.addView(alternatives);
+        applyLoginMode();
         updateLoginState();
 
         progressRow = Ui.linear(this, false);
@@ -296,10 +331,11 @@ public class LoginActivity extends Activity {
 
     private void updateLoginState() {
         if (login == null) return;
-        boolean enabled = agreement != null && agreement.isChecked() && !running;
+        boolean enabled = agreement != null && agreement.isChecked() && !running && !sendingCode;
         login.setEnabled(enabled);
         login.setAlpha(enabled ? 1f : 0.46f);
-        login.setText(running ? "正在登录…" : "登录并同步");
+        login.setText(running ? "正在登录…" : (smsMode ? "验证码登录并同步" : "登录并同步"));
+        updateSendCodeState();
     }
 
     /** 自动续期勾选：默认开；勾选即授权把密码加密留在本机用于静默重登。 */
@@ -352,6 +388,7 @@ public class LoginActivity extends Activity {
 
     private EditText field(LinearLayout parent, String label, String hint, int inputType) {
         TextView caption = Ui.bold(this, label, 13, Ui.TEXT);
+        if ("学号".equals(label)) accountCaption = caption;
         caption.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 7));
         parent.addView(caption);
         GlassInput glassInput = new GlassInput(this, hint);
@@ -365,6 +402,7 @@ public class LoginActivity extends Activity {
     /** 密码框右侧提供 48dp 的明文/密文切换，切换时保留光标位置。 */
     private EditText passwordField(LinearLayout parent) {
         TextView caption = Ui.bold(this, "密码", 13, Ui.TEXT);
+        passwordCaption = caption;
         caption.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 7));
         parent.addView(caption);
 
@@ -381,12 +419,142 @@ public class LoginActivity extends Activity {
         passwordToggle = Ui.bold(this, "显示", 12, Ui.PRIMARY);
         passwordToggle.setGravity(Gravity.CENTER);
         passwordToggle.setContentDescription("显示密码");
-        passwordToggle.setOnClickListener(v -> togglePasswordVisibility(input));
+        passwordToggle.setOnClickListener(v -> {
+            if (smsMode) sendSmsCode(); else togglePasswordVisibility(input);
+        });
         FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 56), Ui.dp(this, 48), Gravity.END | Gravity.CENTER_VERTICAL);
         box.addView(passwordToggle, toggleLp);
         parent.addView(box);
         return input;
+    }
+
+    private void setSmsMode(boolean enabled) {
+        if (running || sendingCode || smsMode == enabled) return;
+        smsMode = enabled;
+        String currentAccount = account.getText().toString().trim();
+        if (enabled && !cn.ztu.campus.data.LoginInputPolicy.isPhone(currentAccount)) account.setText("");
+        if (!enabled && cn.ztu.campus.data.LoginInputPolicy.isPhone(currentAccount)) account.setText("");
+        password.setText("");
+        password.setError(null);
+        account.setError(null);
+        error.setVisibility(View.GONE);
+        hideKeyboard();
+        applyLoginMode();
+    }
+
+    private void applyLoginMode() {
+        if (accountCaption == null || passwordCaption == null) return;
+        loginModeTitle.setText(smsMode ? "短信登录" : "账号登录");
+        loginModeSubtitle.setText(smsMode ? "使用学校绑定的手机号和短信验证码" : "使用学号和学校移动平台密码");
+        accountCaption.setText(smsMode ? "手机号" : "学号");
+        account.setHint(smsMode ? "请输入学校绑定的手机号" : "请输入学号");
+        account.setInputType(smsMode ? InputType.TYPE_CLASS_PHONE : InputType.TYPE_CLASS_NUMBER);
+        account.setSelection(account.getText().length());
+        passwordCaption.setText(smsMode ? "短信验证码" : "密码");
+        password.setHint(smsMode ? "请输入短信验证码" : "请输入学校账号密码");
+        if (smsMode) {
+            password.setInputType(InputType.TYPE_CLASS_NUMBER);
+            password.setTypeface(android.graphics.Typeface.DEFAULT);
+        } else {
+            applyPasswordVisibility(password, false);
+        }
+        FrameLayout.LayoutParams toggleLp = (FrameLayout.LayoutParams) passwordToggle.getLayoutParams();
+        toggleLp.width = Ui.dp(this, smsMode ? 104 : 56);
+        passwordToggle.setLayoutParams(toggleLp);
+        password.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, smsMode ? 110 : 62), 0);
+        privacyNote.setText(smsMode
+                ? "验证码只用于本次登录，不会保存。请使用学校账号已绑定的手机号；短信登录不提供密码自动续期。"
+                : "勾选「自动续期」后，密码仅用 Android Keystore 加密保存在本机，用于会话过期后自动重新登录；不勾选则密码只用于本次登录，不会保存。");
+        reloginContainer.setVisibility(smsMode ? View.GONE : View.VISIBLE);
+        smsToggle.setText(smsMode ? "返回账号密码登录" : "短信验证码登录");
+        smsToggle.setContentDescription(smsMode ? "返回账号密码登录" : "切换到短信验证码登录");
+        updateSendCodeState();
+        updateLoginState();
+    }
+
+    private void updateSendCodeState() {
+        if (passwordToggle == null) return;
+        if (!smsMode) {
+            passwordToggle.setEnabled(!running);
+            boolean showing = password.getInputType() == (InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+            passwordToggle.setText(showing ? "隐藏" : "显示");
+            passwordToggle.setContentDescription(showing ? "隐藏密码" : "显示密码");
+            return;
+        }
+        int seconds = cn.ztu.campus.data.LoginInputPolicy.remainingSeconds(
+                System.currentTimeMillis(), smsCooldownUntil);
+        passwordToggle.setText(cn.ztu.campus.data.LoginInputPolicy.sendButtonText(seconds));
+        passwordToggle.setContentDescription(seconds > 0 ? "短信验证码已发送，" + seconds + "秒后可重发" : "获取短信验证码");
+        passwordToggle.setTextSize(seconds > 0 ? 10 : 11);
+        passwordToggle.setEnabled(!running && !sendingCode && seconds == 0);
+        passwordToggle.setAlpha(passwordToggle.isEnabled() ? 1f : .5f);
+    }
+
+    private void sendSmsCode() {
+        if (running || sendingCode) return;
+        if (!agreement.isChecked()) {
+            Toast.makeText(this, "请先阅读并勾选《隐私政策》和《用户使用协议》", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String phone = account.getText().toString().trim();
+        if (!cn.ztu.campus.data.LoginInputPolicy.isPhone(phone)) {
+            account.setError("请输入学校绑定的 11 位手机号");
+            account.requestFocus();
+            return;
+        }
+        sendingCode = true;
+        updateLoginState();
+        error.setVisibility(View.GONE);
+        progressRow.setVisibility(View.VISIBLE);
+        progress.setText("正在请求学校发送短信…");
+        updateSendCodeState();
+        worker.execute(() -> {
+            ApiClient client = new ApiClient(config);
+            SchoolApi api = new SchoolApi(client);
+            if (TextUtils.isEmpty(config.uniqueCode) || !client.canEncrypt()) {
+                Handshake.Outcome outcome = api.handshake();
+                if (!outcome.ok) {
+                    ui.post(() -> {
+                        sendingCode = false;
+                        updateLoginState();
+                        progressRow.setVisibility(View.GONE);
+                        error.setText("暂时连不上学校服务，请检查网络后重试");
+                        error.setVisibility(View.VISIBLE);
+                        updateSendCodeState();
+                    });
+                    return;
+                }
+                Handshake.apply(config, outcome);
+                api = new SchoolApi(new ApiClient(config));
+            }
+            ApiResult result = api.sendSmsCode(phone);
+            ui.post(() -> {
+                sendingCode = false;
+                updateLoginState();
+                progressRow.setVisibility(View.GONE);
+                if (result.isSuccess()) {
+                    smsCooldownUntil = System.currentTimeMillis() + 60000L;
+                    Toast.makeText(this, "验证码已发送，请查收学校短信", Toast.LENGTH_LONG).show();
+                    password.requestFocus();
+                } else {
+                    error.setText("验证码发送失败：" + result.summary());
+                    error.setVisibility(View.VISIBLE);
+                }
+                updateSendCodeState();
+                ui.postDelayed(cooldownTick, 1000L);
+            });
+        });
+    }
+
+    private void startWechatLogin() {
+        if (running || sendingCode) return;
+        if (!agreement.isChecked()) {
+            Toast.makeText(this, "请先阅读并勾选《隐私政策》和《用户使用协议》", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startActivityForResult(new android.content.Intent(this, WechatLoginActivity.class), 71);
     }
 
     private void togglePasswordVisibility(EditText input) {
@@ -406,7 +574,7 @@ public class LoginActivity extends Activity {
     }
 
     private void loginAndSync() {
-        if (running) return;
+        if (running || sendingCode) return;
         if (!cn.ztu.campus.security.RuntimeProtection.gate(this)) return;
         if (!agreement.isChecked()) {
             Toast.makeText(this, "请先阅读并勾选《隐私政策》和《用户使用协议》", Toast.LENGTH_SHORT).show();
@@ -414,12 +582,22 @@ public class LoginActivity extends Activity {
         }
         final String user = account.getText().toString().trim();
         final String pass = password.getText().toString();
-        if (TextUtils.isEmpty(user)) {
+        if (smsMode && !cn.ztu.campus.data.LoginInputPolicy.isPhone(user)) {
+            account.setError("请输入学校绑定的 11 位手机号");
+            account.requestFocus();
+            return;
+        }
+        if (!smsMode && TextUtils.isEmpty(user)) {
             account.setError("请输入学号");
             account.requestFocus();
             return;
         }
-        if (TextUtils.isEmpty(pass)) {
+        if (smsMode && !cn.ztu.campus.data.LoginInputPolicy.isSmsCode(pass)) {
+            password.setError("请输入短信验证码");
+            password.requestFocus();
+            return;
+        }
+        if (!smsMode && TextUtils.isEmpty(pass)) {
             password.setError("请输入密码");
             password.requestFocus();
             return;
@@ -459,10 +637,13 @@ public class LoginActivity extends Activity {
                 client = new ApiClient(config);
                 api = new SchoolApi(client);
             }
-            progress("正在验证账号…");
-            ApiResult loginResult = api.loginAndCapture(config, user, pass, config.schoolId);
+            progress(smsMode ? "正在验证手机号与短信验证码…" : "正在验证账号…");
+            ApiResult loginResult = smsMode
+                    ? api.loginBySmsAndCapture(config, user, pass)
+                    : api.loginAndCapture(config, user, pass, config.schoolId);
             if (!loginResult.isSuccess()) {
-                finishFailure("登录未成功，请检查账号、密码和网络后重试",
+                finishFailure(smsMode ? "验证码登录未成功，请检查手机号、验证码或重新获取"
+                                : "登录未成功，请检查账号、密码和网络后重试",
                         "登录返回 HTTP " + loginResult.status + " · " + loginResult.summary());
                 return;
             }
@@ -471,8 +652,13 @@ public class LoginActivity extends Activity {
                 finishFailure("登录未成功，请稍后重试", "登录成功但响应中没有 sessionKey");
                 return;
             }
-            // 登录成功才落续期凭据：勾了就加密保存密码，没勾就把旧的抹掉。
-            config.applyReloginPreference(relogin.isChecked(), pass);
+            // 登录成功才落续期凭据。短信验证码绝不保存，也不能被后续续期器当成密码使用。
+            if (smsMode) {
+                config.loginPassword = "";
+                config.save();
+            } else {
+                config.applyReloginPreference(relogin.isChecked(), pass);
+            }
             cn.ztu.campus.net.SessionRenewer.reset();
             Repository repository = new Repository(this);
             progress("正在同步课表…");
@@ -480,6 +666,7 @@ public class LoginActivity extends Activity {
             progress("正在同步通讯录…");
             String contacts = repository.syncContacts();
             String news = new NewsSource(this).syncTabs();
+            cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(this);
             int courseCount = repository.getCourses(this).size();
             Identity.Profile profile = Identity.of(this);
             String name = profile.hasName() ? "，" + profile.name : "";
@@ -531,7 +718,9 @@ public class LoginActivity extends Activity {
             error.setText(message);
             error.setVisibility(View.VISIBLE);
             password.setText("");
-            applyPasswordVisibility(password, false);
+            if (smsMode) password.setInputType(InputType.TYPE_CLASS_NUMBER);
+            else applyPasswordVisibility(password, false);
+            updateSendCodeState();
             password.requestFocus();
         });
     }
@@ -563,8 +752,25 @@ public class LoginActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 71 || resultCode != RESULT_OK) return;
+        rememberAgreement();
+        Toast.makeText(this, "微信认证成功，教务数据正在后台同步", Toast.LENGTH_LONG).show();
+        setResult(RESULT_OK);
+        android.content.Intent home = new android.content.Intent(this, cn.ztu.campus.MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open_tab", 0);
+        startActivity(home);
+        finish();
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         worker.shutdownNow();
+        ui.removeCallbacks(cooldownTick);
     }
 }

@@ -112,6 +112,7 @@ public final class JwxtClient {
 
     /** 退出教务：清掉 cas / jwxt 两个域的 Cookie，后续请求会重新走登录。 */
     public static void logout() {
+        JwxtSyncManager.invalidate();
         try {
             CookieManager manager = CookieManager.getInstance();
             manager.removeAllCookies(null);

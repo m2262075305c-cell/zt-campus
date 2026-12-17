@@ -114,9 +114,16 @@ public class SchedulePage implements Page {
         names.addView(Ui.caption(activity, "数据来源：" + repository.coursesSource()
                 + (meta.isEmpty() ? "" : " · " + meta)));
         bar.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView pin = Ui.outlineButton(activity, "桌面");
+        pin.setContentDescription("添加液态玻璃今日课表到手机桌面");
+        pin.setOnClickListener(v -> pinScheduleWidget());
+        bar.addView(pin);
         TextView share = Ui.outlineButton(activity, "分享");
+        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shareLp.leftMargin = Ui.dp(activity, 8);
+        bar.addView(share, shareLp);
         share.setOnClickListener(v -> exportSchedule());
-        bar.addView(share);
         TextView add = Ui.button(activity, "＋ 添加");
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -124,6 +131,29 @@ public class SchedulePage implements Page {
         bar.addView(add, addLp);
         add.setOnClickListener(v -> showAddCourse());
         return bar;
+    }
+
+    /** 调起系统桌面固定流程；不伪造“已添加”，最终以 launcher 回调和实际组件为准。 */
+    private void pinScheduleWidget() {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(activity, "请回到手机桌面长按空白处，在小组件中选择昭院通", Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.appwidget.AppWidgetManager manager = android.appwidget.AppWidgetManager.getInstance(activity);
+        android.content.ComponentName provider = new android.content.ComponentName(activity,
+                cn.ztu.campus.widget.ScheduleWidgetProvider.class);
+        if (!manager.isRequestPinAppWidgetSupported()) {
+            Toast.makeText(activity, "当前桌面不支持应用内添加。请长按桌面空白处 → 小组件 → 昭院通",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.content.Intent done = new android.content.Intent(activity,
+                cn.ztu.campus.widget.ScheduleWidgetProvider.class)
+                .setAction(cn.ztu.campus.widget.ScheduleWidgetProvider.ACTION_DATA_CHANGED);
+        android.app.PendingIntent callback = android.app.PendingIntent.getBroadcast(activity, 8101, done,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        boolean requested = manager.requestPinAppWidget(provider, null, callback);
+        if (!requested) Toast.makeText(activity, "请长按桌面空白处，在小组件中选择昭院通", Toast.LENGTH_LONG).show();
     }
 
     /* ---------------- 学期切换 ---------------- */

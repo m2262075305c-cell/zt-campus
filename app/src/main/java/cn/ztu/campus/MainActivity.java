@@ -39,6 +39,14 @@ public class MainActivity extends Activity {
     private Page[] pages;
     private LinearLayout[] navItems;
     private int current = 0;
+    private final cn.ztu.campus.net.JwxtSyncManager.Listener jwxtSyncListener = result -> {
+        if (isFinishing() || isDestroyed()) return;
+        if (pages != null && pages[current] != null) pages[current].onShow();
+        if (result != null && !result.ok) {
+            android.widget.Toast.makeText(this, "教务后台同步未完成，已保留上次缓存；请重新认证后再试",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    };
     /** 启动动画期间暂缓生命周期里的登录门禁，避免一闪而过地连开两个页面。 */
     private boolean initializing;
     /**
@@ -109,6 +117,7 @@ public class MainActivity extends Activity {
                 Ui.dp(this, 12), Ui.dp(this, 8));
         root.addView(navigation, navigationLp);
         setContentView(root);
+        cn.ztu.campus.net.JwxtSyncManager.addListener(jwxtSyncListener);
         applyWindowInsets(root);
         int initialTab = getIntent().getIntExtra("open_tab", 0);
         switchTab(initialTab);
@@ -232,7 +241,7 @@ public class MainActivity extends Activity {
      */
     public boolean loggedIn() {
         try {
-            return new cn.ztu.campus.net.ApiConfig(this).hasSession();
+            return new cn.ztu.campus.net.ApiConfig(this).hasAnyLogin();
         } catch (Exception exc) {
             // Keystore 不可用等极端情况按未登录处理，让用户重新登录。
             return false;
@@ -276,6 +285,7 @@ public class MainActivity extends Activity {
             navigation.setLayoutParams(lp);
         }
         if (pages != null) switchTab(current);
+        cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(this);
     }
 
     /** 状态栏/导航栏跟随主题；深色底栏使用浅色系统图标。 */
@@ -323,6 +333,7 @@ public class MainActivity extends Activity {
             last = Long.parseLong(repository.store().getString(KEY_LAST_LAUNCH_SYNC, "0"));
         } catch (Exception ignored) { }
         if (System.currentTimeMillis() - last < SYNC_TTL_MS) return;
+        if (cn.ztu.campus.net.JwxtSyncManager.isRunning()) return;
 
         worker().execute(() -> {
             String summary = null;
@@ -351,6 +362,7 @@ public class MainActivity extends Activity {
                 // B-9：失败也写 2 分钟短 TTL，弱网下不再每次启动都全量重拉。
                 markSynced(repository, SYNC_TTL_FAILURE_MS);
             }
+            cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(this);
             runOnUiThread(() -> {
                 if (pages != null && pages[current] != null) pages[current].onShow();
             });
@@ -374,6 +386,11 @@ public class MainActivity extends Activity {
 
     /** 下拉刷新与「立即同步」共用入口：无条件打一次学校接口，并回写 TTL。 */
     public void forceSync(final Runnable done) {
+        if (cn.ztu.campus.net.JwxtClient.hasSession() && cn.ztu.campus.net.JwxtSyncManager.isRunning()) {
+            android.widget.Toast.makeText(this, "教务正在后台同步，完成后会自动刷新", android.widget.Toast.LENGTH_SHORT).show();
+            if (done != null) done.run();
+            return;
+        }
         final Repository repository = new Repository(this);
         worker().execute(() -> {
             String summary;
@@ -395,6 +412,7 @@ public class MainActivity extends Activity {
                         repository.getExams());
             } catch (Exception ignored) { }
             final String text = summary;
+            cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(this);
             runOnUiThread(() -> {
                 android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
                 if (pages != null && pages[current] != null) pages[current].onShow();
@@ -496,6 +514,7 @@ public class MainActivity extends Activity {
             worker.shutdownNow();
             worker = null;
         }
+        cn.ztu.campus.net.JwxtSyncManager.removeListener(jwxtSyncListener);
         GradesPage.shutdown();
     }
 

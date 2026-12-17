@@ -35,6 +35,7 @@
 
     <!-- 课表 -->
     <string name="schedule_title">我的课表</string>
+    <string name="widget_schedule_desc">今日课表 · 液态玻璃</string>
     <string name="schedule_export_json">分享课表 JSON</string>
     <string name="schedule_export_ics">导出日历文件（.ics）</string>
     <string name="schedule_export_image">导出课表图片</string>

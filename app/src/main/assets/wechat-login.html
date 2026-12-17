@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#f5f8fc;color:#20324a;font-family:sans-serif;text-align:center}
+main{padding:24px 18px}.card{max-width:390px;margin:auto;background:#fff;border-radius:22px;padding:24px;box-shadow:0 8px 30px #183b6514}
+h1{font-size:21px;margin:0 0 8px}p{font-size:14px;line-height:1.65;color:#65768b}#qr{width:260px;max-width:100%;min-height:260px;object-fit:contain;border-radius:12px}
+#status{font-size:14px;color:#28639c;margin-top:16px}button{border:0;border-radius:12px;background:#2463a7;color:white;padding:12px 24px;font-size:15px}
+</style></head><body><main><div class="card"><h1>微信扫码登录</h1>
+<p>使用微信扫一扫，并在微信中确认学校统一身份认证。二维码约 5 分钟过期，可手动刷新。</p>
+<img id="qr" alt="学校微信登录二维码"><div id="status">正在向学校获取二维码…</div>
+<button id="refresh" type="button">刷新二维码</button></div></main>
+<script>
+'use strict';
+const service=new URLSearchParams(location.search).get('service')||'https://jwxt.ztu.edu.cn/sso/lyiotlogin';
+const statusEl=document.getElementById('status'),qr=document.getElementById('qr');
+let generation=0,polling=false;
+function say(s){statusEl.textContent=s;}
+function form(o){return new URLSearchParams(o).toString();}
+async function jsonFetch(url,options){const r=await fetch(url,Object.assign({credentials:'include',headers:{'X-Requested-With':'XMLHttpRequest'}},options||{}));if(!r.ok)throw new Error('HTTP '+r.status);return await r.json();}
+function showQr(content){if(typeof content!=='string'||!content)throw new Error('学校未返回二维码');
+ if(content.startsWith('data:image/'))qr.src=content;
+ else if(/^\/[A-Za-z0-9_\/.?=&%+-]+$/.test(content))qr.src=location.origin+content;
+ else if(content.startsWith('https://'))qr.src=content;
+ else if(/^[A-Za-z0-9+/=\r\n]+$/.test(content))qr.src='data:image/png;base64,'+content;
+ else throw new Error('二维码格式不受支持');}
+async function create(){const mine=++generation;polling=false;say('正在向学校获取二维码…');qr.removeAttribute('src');
+ try{const body=await jsonFetch('/lyuapServer/weChat/CreateQRcode?businessType=login&platformType=wx');
+  const q=body&&body.data&&body.data.uuid?body.data:body;if(mine!==generation)return;
+  if(!q||!q.uuid)throw new Error('学校未返回二维码标识');showQr(q.content);say('请用微信扫码并确认');poll(q.uuid,mine);
+ }catch(e){if(mine===generation)say('获取失败：'+e.message+'。请点刷新重试');}}
+async function poll(uuid,mine){if(polling||mine!==generation)return;polling=true;
+ try{await new Promise(r=>setTimeout(r,1000));if(mine!==generation)return;
+  const body=await jsonFetch('/lyuapServer/weChat/wx/CheckScan',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:form({state:uuid})});
+  if(mine!==generation)return;const d=body&&body.data;
+  if(body&&body.meta&&body.meta.success&&d){say('微信已确认，正在进入教务…');await login(d,mine);return;}
+  say('二维码有效，等待微信扫码确认…');
+ }catch(e){say('等待确认（网络重试中）…');}
+ finally{polling=false;if(mine===generation)setTimeout(()=>poll(uuid,mine),900);}}
+async function login(d,mine){const body=await jsonFetch('/lyuapServer/v1/tickets',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:form({username:d.userName,password:d.passWord,service:service,loginType:'3'})});
+ if(mine!==generation)return;const ticket=body.ticket||(body.data&&body.data.ticket);if(!ticket)throw new Error('学校未下发登录票据');
+ const join=service.indexOf('?')>=0?'&':'?';location.replace(service+join+'ticket='+encodeURIComponent(ticket));}
+document.getElementById('refresh').addEventListener('click',create);
+create();setInterval(()=>{if(!polling)say('如果二维码已过期，请点「刷新二维码」');},300000);
+</script></body></html>

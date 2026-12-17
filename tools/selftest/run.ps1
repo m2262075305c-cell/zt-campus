@@ -1,4 +1,4 @@
-﻿# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
+# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\selftest\run.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -65,6 +65,10 @@ $sources = @(
     (Join-Path $src "SessionRenewalPolicy.java"),
     (Join-Path $src "ExamSpeech.java"),
     (Join-Path $src "VoiceSpeech.java"),
+    (Join-Path $src "LoginInputPolicy.java"),
+    (Join-Path $src "..\widget\ScheduleWidgetModel.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\LoginInputPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\widget\ScheduleWidgetModelTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangCheckinPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangQrRouteTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangLoginPolicyTest.java"),
@@ -110,5 +114,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.update.UpdateDisplayPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest cn.ztu.campus.data.YuketangQrRouteTest cn.ztu.campus.data.YuketangLoginPolicyTest cn.ztu.campus.data.ElectricBalanceTest cn.ztu.campus.data.ElectricScreenParserTest cn.ztu.campus.data.ElectricDingTalkLinkTest cn.ztu.campus.data.LiquidGlassPhysicsTest cn.ztu.campus.data.GlassSpringTest cn.ztu.campus.data.GlassComponentPhysicsTest cn.ztu.campus.data.CampusAppsTest cn.ztu.campus.data.EduNoticeTest cn.ztu.campus.data.SessionRenewalPolicyTest cn.ztu.campus.data.ExamSpeechTest cn.ztu.campus.data.VoiceSpeechTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.update.UpdateDisplayPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest cn.ztu.campus.data.YuketangQrRouteTest cn.ztu.campus.data.YuketangLoginPolicyTest cn.ztu.campus.data.ElectricBalanceTest cn.ztu.campus.data.ElectricScreenParserTest cn.ztu.campus.data.ElectricDingTalkLinkTest cn.ztu.campus.data.LiquidGlassPhysicsTest cn.ztu.campus.data.GlassSpringTest cn.ztu.campus.data.GlassComponentPhysicsTest cn.ztu.campus.data.CampusAppsTest cn.ztu.campus.data.EduNoticeTest cn.ztu.campus.data.SessionRenewalPolicyTest cn.ztu.campus.data.ExamSpeechTest cn.ztu.campus.data.VoiceSpeechTest cn.ztu.campus.data.LoginInputPolicyTest cn.ztu.campus.widget.ScheduleWidgetModelTest
 exit $LASTEXITCODE

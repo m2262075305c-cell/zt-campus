@@ -62,6 +62,48 @@ public class SchoolApi {
         }
     }
 
+    /** 短信登录第一步：学校平台只接受 {phone}，设备身份由 Unique-Code 传输头携带。 */
+    public ApiResult sendSmsCode(String phone) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("phone", phone == null ? "" : phone.trim());
+            return client.postJson("/open/auth/SendSms", body.toString());
+        } catch (Exception exc) {
+            return new ApiResult(false, -1, null, "构造短信请求失败: " + exc.getMessage(), null, null, "", 0);
+        }
+    }
+
+    /** 检查手机号是否已登记（协议与 i昭院一致，仅用于登录前诊断，不猜测绑定状态）。 */
+    public ApiResult checkLoginPhone(String phone) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("phone", phone == null ? "" : phone.trim());
+            return client.postJson("/open/auth/checkLoginPhone", body.toString());
+        } catch (Exception exc) {
+            return new ApiResult(false, -1, null, "构造手机号校验失败: " + exc.getMessage(), null, null, "", 0);
+        }
+    }
+
+    /**
+     * 手机验证码登录。i昭院 3.2.0 的端点和字段为 {userId:手机号, code:短信码}；
+     * 与密码登录一样从成功 data 中捕获 sessionKey，验证码本身绝不落盘。
+     */
+    public ApiResult loginBySmsAndCapture(ApiConfig config, String phone, String code) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("userId", phone == null ? "" : phone.trim());
+            body.put("code", code == null ? "" : code.trim());
+            ApiResult result = client.postJson("/open/auth/loginBySms", body.toString());
+            if (result.isSuccess()) {
+                Session session = Session.fromLoginData(result.data);
+                if (session != null) config.applySession(session);
+            }
+            return result;
+        } catch (Exception exc) {
+            return new ApiResult(false, -1, null, "构造验证码登录报文失败: " + exc.getMessage(), null, null, "", 0);
+        }
+    }
+
     /** 退出登录。 */
     public ApiResult logout() {
         return client.postJson(cn.ztu.campus.security.SecureStrings.s(9), "{}");

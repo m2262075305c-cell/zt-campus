@@ -39,7 +39,11 @@ public class CasLoginActivity extends Activity {
     private TextView status;
     private TextView retry;
     private TextView relogin;
+    private TextView browse;
     private boolean fetching;
+    private boolean backgrounded;
+    private boolean syncQueued;
+    private final cn.ztu.campus.net.JwxtSyncManager.Listener syncListener = this::onSyncFinished;
     /** 进来时教务会话仍有效：这时不清 Cookie，也不逼用户重新输密码。 */
     private boolean keepSession;
 
@@ -65,8 +69,8 @@ public class CasLoginActivity extends Activity {
         head.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 10));
         head.addView(Ui.topBar(this, "统一身份认证登录教务", this::onBackPressed));
         head.addView(Ui.caption(this,
-                "在下面用你的学号与统一身份认证密码登录；登录成功后会自动回到本页拉取成绩。"
-                        + "密码只输入在学校页面上，本 App 不读取、不保存。"));
+                "在下面完成学校统一身份认证。认证成功后课表、成绩与考试会自动在后台提取，"
+                        + "你可以立即返回首页浏览其他内容。密码只输入在学校页面上，本 App 不读取、不保存。"));
         status = Ui.caption(this, "正在打开认证页面…");
         status.setPadding(0, Ui.dp(this, 8), 0, 0);
         head.addView(status);
@@ -96,6 +100,12 @@ public class CasLoginActivity extends Activity {
             finish();
         });
         root.addView(relogin, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        browse = Ui.button(this, "后台提取，浏览其他内容");
+        browse.setVisibility(View.GONE);
+        browse.setOnClickListener(v -> continueBrowsing());
+        root.addView(browse, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
@@ -273,34 +283,46 @@ public class CasLoginActivity extends Activity {
     }
 
     private void syncGrades() {
+        if (syncQueued) return;
         fetching = true;
-        worker.execute(() -> {
-            // 统一身份认证跳教务后，JSESSIONID 从 WebView 网络栈落到 CookieManager 可能有一小段延迟，
-            // 稍等片刻再取，避免拿到空/旧 Cookie 导致 302。
-            try {
-                Thread.sleep(1500);
-            } catch (InterruptedException ignored) {
-            }
-            // 登录成功后的会话 Cookie 立即落盘：否则进程被杀后（如升级重装）会话丢失，需再次登录。
-            CookieManager.getInstance().flush();
-            // 登录成功后一次把课表与成绩都按教务为准同步过来
-            JwxtClient.Result result = JwxtClient.syncAll(this);
-            ui.post(() -> {
-                fetching = false;
-                if (result.ok) {
-                    status.setText(result.message + "（" + result.semester + "）");
-                    Toast.makeText(this, "成绩已同步，返回成绩页查看", Toast.LENGTH_LONG).show();
-                    setResult(RESULT_OK);
-                    finish();
-                } else if (result.message.startsWith("还没完成")) {
-                    // 还没登录，属于正常中间态，不显示成失败。
-                    status.setText("请在上方页面输入学号与统一身份认证密码完成登录");
-                } else {
-                    status.setText("读取失败：" + result.message);
-                    retry.setVisibility(View.VISIBLE);
-                }
-            });
-        });
+        syncQueued = true;
+        // 会话 Cookie 立即落盘；完整课表/成绩/考试提取归应用级任务，不再归这个页面所有。
+        CookieManager.getInstance().flush();
+        cn.ztu.campus.net.JwxtSyncManager.requestAllAfterCookie(
+                getApplicationContext(), syncListener, 1500L);
+        status.setText("教务已连接，正在后台提取课表、成绩与考试…");
+        browse.setVisibility(View.VISIBLE);
+        // 不让人盯着进度条等：认证一完成就把主界面提到前台，本 Activity 保留在任务栈，
+        // WebView 和 Cookie 不销毁，后台同步结束后再自行收尾。
+        continueBrowsing();
+    }
+
+    private void continueBrowsing() {
+        backgrounded = true;
+        try {
+            startActivity(new android.content.Intent(this, cn.ztu.campus.MainActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("open_tab", 0));
+        } catch (Exception ignored) { }
+    }
+
+    private void onSyncFinished(JwxtClient.Result result) {
+        if (isFinishing() || isDestroyed()) return;
+        fetching = false;
+        if (result.ok) {
+            status.setText(result.message + "（" + result.semester + "）");
+            setResult(RESULT_OK);
+            if (!backgrounded) Toast.makeText(this, "教务数据已同步", Toast.LENGTH_LONG).show();
+            finish();
+        } else if (result.message.startsWith("还没完成") && !backgrounded) {
+            status.setText("请在上方页面完成统一身份认证");
+            syncQueued = false;
+        } else {
+            status.setText("后台读取失败：" + result.message + "；已保留上次缓存");
+            retry.setVisibility(backgrounded ? View.GONE : View.VISIBLE);
+            if (backgrounded) finish();
+        }
     }
 
     private void openInBrowser() {
@@ -314,8 +336,12 @@ public class CasLoginActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
+        if (!syncQueued && web != null && web.canGoBack()) {
             web.goBack();
+            return;
+        }
+        if (syncQueued) {
+            continueBrowsing();
             return;
         }
         super.onBackPressed();
@@ -325,6 +351,7 @@ public class CasLoginActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         worker.shutdownNow();
+        cn.ztu.campus.net.JwxtSyncManager.removeListener(syncListener);
         if (web != null) {
             web.destroy();
             web = null;

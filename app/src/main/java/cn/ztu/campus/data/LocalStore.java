@@ -24,10 +24,12 @@ public class LocalStore {
     private static final String KEY_COURSES = "custom_courses";
     private static final String KEY_REMINDERS = "exam_reminders";
     private final SharedPreferences prefs;
+    private final Context appContext;
     /** 账号命名空间前缀（形如 "u202500000001_"）；未登录为空串。 */
     private final String prefix;
 
     public LocalStore(Context context) {
+        appContext = context.getApplicationContext();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         prefix = accountPrefix(context);
     }
@@ -101,6 +103,8 @@ public class LocalStore {
                         o.getInt("startWeek"), o.getInt("endWeek"), o.optInt("color", 0), true);
                         course.startSection = o.optInt("startSection", 0);
                         course.endSection = o.optInt("endSection", 0);
+                        course.oddEven = o.optInt("oddEven", 0);
+                        course.weeksText = o.optString("weeksText", "");
                         result.add(course);
                 } catch (JSONException ignored) {
                     // 单条损坏只跳过该条，不影响其它自定义课程。
@@ -129,6 +133,7 @@ public class LocalStore {
 
     public void clearCustomCourses() {
         prefs.edit().remove(key(KEY_COURSES)).apply();
+        cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(appContext);
     }
 
     private void saveCourses(List<Models.Course> courses) {
@@ -147,12 +152,15 @@ public class LocalStore {
                 o.put("color", c.colorIndex);
                 o.put("startSection", c.startSection);
                 o.put("endSection", c.endSection);
+                o.put("oddEven", c.oddEven);
+                o.put("weeksText", c.weeksText == null ? "" : c.weeksText);
                 array.put(o);
             } catch (JSONException ignored) { }
         }
         String previous = getString(KEY_COURSES, "[]");
         prefs.edit().putString(key(KEY_COURSES) + "_backup", previous)
                 .putString(key(KEY_COURSES), array.toString()).apply();
+        cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(appContext);
     }
 
     public Set<String> getReminders() {

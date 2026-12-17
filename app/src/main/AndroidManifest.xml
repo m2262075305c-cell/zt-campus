@@ -124,6 +124,10 @@
             android:exported="false"
             android:label="@string/title_cas" />
         <activity
+            android:name=".ui.WechatLoginActivity"
+            android:exported="false"
+            android:label="微信快捷登录" />
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
@@ -138,6 +142,17 @@
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <receiver
+            android:name=".widget.ScheduleWidgetProvider"
+            android:exported="false"
+            android:label="今日课表 · 液态玻璃">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_schedule_info" />
+        </receiver>
         <receiver
             android:name=".reminder.ExamReminderReceiver"
             android:exported="false" />
