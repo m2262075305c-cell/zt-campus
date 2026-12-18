@@ -23,7 +23,7 @@ public final class JwxtSyncManager {
         void onFinished(JwxtClient.Result result);
     }
 
-    private enum Mode { ALL, SCHEDULE }
+    private enum Mode { ALL, LIGHT, SCHEDULE }
     private static final Object LOCK = new Object();
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "jwxt-background-sync");
@@ -51,6 +51,11 @@ public final class JwxtSyncManager {
         request(context, Mode.ALL, listener, delayMs);
     }
 
+    /** 日常刷新用：只拉当前学期课表 + 考试，成绩等完整数据留给完整同步。 */
+    public static void requestLight(Context context, Listener listener) {
+        request(context, Mode.LIGHT, listener, 0L);
+    }
+
     public static void requestSchedule(Context context, Listener listener) {
         request(context, Mode.SCHEDULE, listener, 0L);
     }
@@ -74,14 +79,20 @@ public final class JwxtSyncManager {
         }
     }
 
+    private static int rank(Mode mode) {
+        if (mode == Mode.ALL) return 3;
+        if (mode == Mode.LIGHT) return 2;
+        return 1;
+    }
+
     private static void request(Context context, Mode mode, Listener listener, long delayMs) {
         if (context == null) return;
         final Context app = context.getApplicationContext();
         synchronized (LOCK) {
             if (listener != null && !LISTENERS.contains(listener)) LISTENERS.add(listener);
             if (running) {
-                // ALL 涵盖 SCHEDULE；连续点击最多保留一次补跑。
-                if (pendingMode == null || mode == Mode.ALL) pendingMode = mode;
+                // ALL > LIGHT > SCHEDULE；连续点击最多保留一次补跑。
+                if (pendingMode == null || rank(mode) > rank(pendingMode)) pendingMode = mode;
                 return;
             }
             running = true;
@@ -113,8 +124,11 @@ public final class JwxtSyncManager {
             try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { }
             JwxtClient.Result result;
             try {
-                result = mode == Mode.SCHEDULE
-                        ? JwxtClient.syncSchedule(app) : JwxtClient.syncAll(app);
+                if (mode == Mode.SCHEDULE) {
+                    result = JwxtClient.syncSchedule(app, false);
+                } else {
+                    result = JwxtClient.syncAll(app, mode == Mode.ALL);
+                }
             } catch (Throwable exc) {
                 result = JwxtClient.Result.fail("后台同步异常：" + exc.getClass().getSimpleName());
             }
@@ -126,6 +140,9 @@ public final class JwxtSyncManager {
                 ReminderHelper.rescheduleAll(app, new Repository(app).getExams());
             } catch (Throwable ignored) { }
             ScheduleWidgetProvider.updateAll(app);
+            if (JwxtClient.hasSession()) {
+                JwxtKeepAliveService.ensureScheduled(app);
+            }
             notifyResult(result);
         }
     }

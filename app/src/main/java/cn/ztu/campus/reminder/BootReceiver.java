@@ -21,5 +21,9 @@ public class BootReceiver extends BroadcastReceiver {
         ReminderHelper.rescheduleAll(context, new Repository(context).getExams());
         // 跨日/改时区后重算“今天”和教学周；只读已有缓存，不在开机广播里发起网络请求。
         cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(context);
+        // 开机后恢复教务会话保活（有会话才真正生效）。
+        if (cn.ztu.campus.net.JwxtClient.hasSession()) {
+            cn.ztu.campus.net.JwxtKeepAliveService.ensureScheduled(context);
+        }
     }
 }

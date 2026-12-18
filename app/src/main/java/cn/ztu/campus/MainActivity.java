@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
      */
     private static final long SYNC_TTL_FAILURE_MS = 2 * 60 * 1000L;
     private static final String KEY_LAST_LAUNCH_SYNC = "last_launch_sync";
+    private static final String KEY_LAST_FULL_SYNC = "last_full_sync";
 
     private FrameLayout content;
     private GlassNavBar navigation;
@@ -118,6 +119,10 @@ public class MainActivity extends Activity {
         root.addView(navigation, navigationLp);
         setContentView(root);
         cn.ztu.campus.net.JwxtSyncManager.addListener(jwxtSyncListener);
+        if (cn.ztu.campus.net.JwxtClient.hasSession()) {
+            // 已有教务会话：立刻确保保活任务在跑，减少会话过期导致的重新登录。
+            cn.ztu.campus.net.JwxtKeepAliveService.ensureScheduled(this);
+        }
         applyWindowInsets(root);
         int initialTab = getIntent().getIntExtra("open_tab", 0);
         switchTab(initialTab);
@@ -326,8 +331,8 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 打开 App 自动同步：教务已登录以教务为准（课表+成绩+考试），否则退回移动平台。
-     * 30 分钟 TTL：短时间内反复启动或切后台不重复打学校接口。
+     * 打开 App 自动同步：教务已登录时只做轻量同步（当前学期课表+考试），
+     * 成绩与历史学期留给 24 小时一次或手动同步；避免每次启动都打 12 次课表请求。
      */
     private void refreshOnLaunch() {
         final Repository repository = new Repository(this);
@@ -335,18 +340,27 @@ public class MainActivity extends Activity {
         try {
             last = Long.parseLong(repository.store().getString(KEY_LAST_LAUNCH_SYNC, "0"));
         } catch (Exception ignored) { }
-        if (System.currentTimeMillis() - last < SYNC_TTL_MS) return;
+        if (!cn.ztu.campus.net.JwxtSyncPolicy.shouldLight(last, System.currentTimeMillis(), false)) return;
         if (cn.ztu.campus.net.JwxtSyncManager.isRunning()) return;
+        if (cn.ztu.campus.net.JwxtClient.hasSession()) {
+            long lastFull = 0;
+            try {
+                lastFull = Long.parseLong(repository.store().getString(KEY_LAST_FULL_SYNC, "0"));
+            } catch (Exception ignored) { }
+            if (cn.ztu.campus.net.JwxtSyncPolicy.shouldFull(lastFull, System.currentTimeMillis())) {
+                repository.store().putString(KEY_LAST_FULL_SYNC, String.valueOf(System.currentTimeMillis()));
+                cn.ztu.campus.net.JwxtSyncManager.requestAll(this, jwxtSyncListener);
+            } else {
+                cn.ztu.campus.net.JwxtSyncManager.requestLight(this, jwxtSyncListener);
+            }
+            markSynced(repository);
+            return;
+        }
 
         worker().execute(() -> {
             String summary = null;
             try {
                 String jwxtMessage = null;
-                if (cn.ztu.campus.net.JwxtClient.hasSession()) {
-                    cn.ztu.campus.net.JwxtClient.Result result = cn.ztu.campus.net.JwxtClient.syncAll(this);
-                    jwxtMessage = result.message;
-                    summary = result.ok ? ("教务同步：" + result.message) : null;
-                }
                 if (summary == null) {
                     Repository.SyncReport report = repository.sync();
                     summary = (jwxtMessage == null ? "移动平台同步：" : "教务未登录（" + jwxtMessage + "），改用移动平台：")
@@ -387,9 +401,21 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 下拉刷新与「立即同步」共用入口：无条件打一次学校接口，并回写 TTL。 */
+    /** 下拉刷新与「立即同步」共用入口：手动触发完整同步（历史学期+成绩+考试）。 */
     public void forceSync(final Runnable done) {
-        if (cn.ztu.campus.net.JwxtClient.hasSession() && cn.ztu.campus.net.JwxtSyncManager.isRunning()) {
+        if (cn.ztu.campus.net.JwxtClient.hasSession()) {
+            if (cn.ztu.campus.net.JwxtSyncManager.isRunning()) {
+                android.widget.Toast.makeText(this, "教务正在后台同步，完成后会自动刷新", android.widget.Toast.LENGTH_SHORT).show();
+                if (done != null) done.run();
+                return;
+            }
+            new Repository(this).store().putString(KEY_LAST_FULL_SYNC, String.valueOf(System.currentTimeMillis()));
+            cn.ztu.campus.net.JwxtSyncManager.requestAll(this, jwxtSyncListener);
+            android.widget.Toast.makeText(this, "已开始完整同步（历史学期+成绩+考试）", android.widget.Toast.LENGTH_SHORT).show();
+            if (done != null) done.run();
+            return;
+        }
+        if (cn.ztu.campus.net.JwxtSyncManager.isRunning()) {
             android.widget.Toast.makeText(this, "教务正在后台同步，完成后会自动刷新", android.widget.Toast.LENGTH_SHORT).show();
             if (done != null) done.run();
             return;

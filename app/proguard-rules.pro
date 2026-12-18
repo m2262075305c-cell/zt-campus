@@ -32,6 +32,10 @@
 -keep public class cn.ztu.campus.reminder.BootReceiver { *; }
 # 桌面课表由 launcher/AppWidgetManager 按 manifest 类名实例化。
 -keep public class cn.ztu.campus.widget.ScheduleWidgetProvider { *; }
+# 教务会话保活由系统按 manifest 类名实例化 JobService。
+-keep,allowoptimization class cn.ztu.campus.net.JwxtKeepAliveService {
+    public <init>(...);
+}
 
 # ---- 入口 Activity：类名必须保（系统按 manifest 名启动），成员可以混淆 ----
 # 注意这里**不用 public *;**：只保类名与无参构造，

@@ -80,10 +80,25 @@ public final class JwxtClient {
         }
     }
 
-    /** 一次同步：课表 + 成绩 + 考试（都以教务为准）。 */
+    /** 一次完整同步：课表（含历史学期）+ 成绩 + 考试。 */
     public static Result syncAll(Context context) {
-        Result schedule = syncSchedule(context);
-        Result grades = syncGrades(context);
+        return syncAll(context, true);
+    }
+
+    /**
+     * @param full true=完整同步（多学期课表+成绩+考试）；false=轻量同步（只拉当前学期课表+考试），
+     *             用于日常刷新与保活，避免每次都打 12 次课表请求。
+     */
+    public static Result syncAll(Context context, boolean full) {
+        Result schedule = syncSchedule(context, full);
+        Result grades;
+        if (full) {
+            grades = syncGrades(context);
+        } else {
+            grades = new Result();
+            grades.ok = true;
+            grades.message = "轻量同步跳过成绩";
+        }
         Result exams = syncExams(context);
         Result merged = new Result();
         merged.ok = schedule.ok || grades.ok || exams.ok;
@@ -93,6 +108,27 @@ public final class JwxtClient {
                 + "；成绩：" + (grades.ok ? grades.count + " 条" : grades.message)
                 + "；考试：" + (exams.ok ? exams.count + " 场" : exams.message);
         return merged;
+    }
+
+    /**
+     * 会话保活：访问一次教学菜单，让服务端的空闲计时重新开始。
+     * 只发 1 个请求，不解析、不写缓存，失败即视为已失效。
+     */
+    public static boolean touchSession() {
+        try {
+            Resp menu = get(JWXT_MENU_URL);
+            boolean alive = menu.status == 200 && !menu.body.contains("login_slogin");
+            if (alive) {
+                try {
+                    android.webkit.CookieManager.getInstance().flush();
+                } catch (Throwable ignored) { }
+            }
+            Log.i(TAG, "keep-alive status=" + menu.status + " alive=" + alive);
+            return alive;
+        } catch (Exception exc) {
+            Log.w(TAG, "keep-alive failed: " + exc.getMessage());
+            return false;
+        }
     }
 
     /** 是否已登录教务（Cookie 存在且能进教学菜单）。 */
@@ -534,6 +570,11 @@ public final class JwxtClient {
 
     /** 从教务拉课表：菜单找课表入口 → 学年/学期查询 → 解析表格 → 写缓存。 */
     public static Result syncSchedule(Context context) {
+        return syncSchedule(context, true);
+    }
+
+    /** @param full false 时只查当前教学学期，避免 12 次历史学期请求。 */
+    public static Result syncSchedule(Context context, boolean full) {
         try {
             ensureDumpDir(context);
             Resp menu = get(JWXT_MENU_URL);
@@ -565,7 +606,21 @@ public final class JwxtClient {
 
             // 学年下拉里有历年选项（实测 2012-2031）。往前多取几年，
             // 学期切换才拿得到真实历史课表，而不是只有当前学年三格空壳。
-            List<String> years = scheduleYears(page.body, year, SCHEDULE_HISTORY_YEARS);
+            List<String> years = full
+                    ? scheduleYears(page.body, year, SCHEDULE_HISTORY_YEARS)
+                    : java.util.Collections.singletonList(year);
+            if (!full) {
+                // 轻量模式只保留当前教学学期（没有记录时退回表单默认学期）。
+                cn.ztu.campus.data.Repository repo0 = new cn.ztu.campus.data.Repository(context);
+                String teaching = repo0.teachingSemester();
+                String pick = defaultTerm;
+                if (teaching != null && teaching.contains("-")) {
+                    String[] parts = teaching.split("-");
+                    if (parts.length >= 3) pick = parts[2];
+                }
+                order.clear();
+                order.add(pick);
+            }
             List<String> available = new ArrayList<>();
             for (String y : years) {
                 for (String t : order) {
