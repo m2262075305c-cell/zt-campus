@@ -222,3 +222,15 @@ tools/selftest/    自建单测运行器（不依赖 Gradle test 任务）
 
 功能设计参考了若干开源校园项目（云岭星球、WakeUp课程表、旦挞等），
 但**未复制其源码、名称或图标**，全部为独立实现。
+
+## 合规与声明
+
+本项目是**非官方个人工具**，与昭通学院、长江雨课堂、超星学习通无隶属或授权关系；
+仅限本人账号、本人设备、本人学习场景使用，不提供代他人签到、伪造定位、绕过授权等能力。
+使用前请确认符合学校规章制度与平台用户协议。
+
+- [免责声明 DISCLAIMER.md](DISCLAIMER.md)
+- [隐私说明 PRIVACY.md](PRIVACY.md)
+- [安全策略 SECURITY.md](SECURITY.md)
+- [许可证 LICENSE](LICENSE)（MIT）
+- [第三方参考与许可 docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)
