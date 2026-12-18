@@ -150,22 +150,51 @@ public class HomePage implements Page {
         LinearLayout serviceGrid = Ui.card(activity);
         serviceGrid.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6),
                 Ui.dp(activity, 6), Ui.dp(activity, 6));
-        serviceGrid.addView(serviceRow(new String[]{"周课表", "考试安排", "成绩查询", "洗澡热水"},
-                new int[]{cn.ztu.campus.R.drawable.ic_nav_schedule,
-                        cn.ztu.campus.R.drawable.ic_nav_exam,
-                        cn.ztu.campus.R.drawable.ic_nav_grades,
-                        cn.ztu.campus.R.drawable.ic_hotwater_water},
-                new int[]{0, 1, 2, 4}, new Runnable[]{
-                () -> activity.switchTab(1), () -> activity.switchTab(2), () -> activity.switchTab(3),
-                this::openHotWater}));
-        serviceGrid.addView(serviceRow(new String[]{"空闲教室", "学生评价", "学业概况", "班级通讯录"},
-                new int[]{cn.ztu.campus.R.drawable.ic_home_classroom,
-                        cn.ztu.campus.R.drawable.ic_home_evaluation,
-                        cn.ztu.campus.R.drawable.ic_nav_grades,
-                        cn.ztu.campus.R.drawable.ic_home_contacts},
-                new int[]{1, 3, 5, 2}, new Runnable[]{
+
+        // 常用服务按真实使用频率排序：经常点的自动排到前面；从没点过时保持默认顺序。
+        final String[] allKeys = {"schedule", "exams", "grades", "hotwater",
+                "classroom", "evaluate", "academic", "contacts"};
+        final String[] allNames = {"周课表", "考试安排", "成绩查询", "洗澡热水",
+                "空闲教室", "学生评价", "学业概况", "班级通讯录"};
+        final int[] allIcons = {cn.ztu.campus.R.drawable.ic_nav_schedule,
+                cn.ztu.campus.R.drawable.ic_nav_exam,
+                cn.ztu.campus.R.drawable.ic_nav_grades,
+                cn.ztu.campus.R.drawable.ic_hotwater_water,
+                cn.ztu.campus.R.drawable.ic_home_classroom,
+                cn.ztu.campus.R.drawable.ic_home_evaluation,
+                cn.ztu.campus.R.drawable.ic_nav_grades,
+                cn.ztu.campus.R.drawable.ic_home_contacts};
+        final int[] allColors = {0, 1, 2, 4, 1, 3, 5, 2};
+        final Runnable[] allActions = {
+                () -> activity.switchTab(1), () -> activity.switchTab(2),
+                () -> activity.switchTab(3), this::openHotWater,
                 () -> openJwxtNative("N2155"), () -> openJwxtNative("N401605"),
-                this::openAcademic, this::openContacts}));
+                this::openAcademic, this::openContacts};
+
+        java.util.List<String> order = cn.ztu.campus.data.HomeServiceUsage.ranked(
+                activity, java.util.Arrays.asList(allKeys));
+        for (int rowStart = 0; rowStart < order.size(); rowStart += 4) {
+            int size = Math.min(4, order.size() - rowStart);
+            String[] names = new String[size];
+            int[] icons = new int[size];
+            int[] colors = new int[size];
+            Runnable[] actions = new Runnable[size];
+            for (int i = 0; i < size; i++) {
+                String key = order.get(rowStart + i);
+                int index = java.util.Arrays.asList(allKeys).indexOf(key);
+                if (index < 0) index = 0;
+                names[i] = allNames[index];
+                icons[i] = allIcons[index];
+                colors[i] = allColors[index];
+                final Runnable action = allActions[index];
+                final String usageKey = key;
+                actions[i] = () -> {
+                    cn.ztu.campus.data.HomeServiceUsage.record(activity, usageKey);
+                    action.run();
+                };
+            }
+            serviceGrid.addView(serviceRow(names, icons, colors, actions));
+        }
         LinearLayout.LayoutParams serviceLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         serviceLp.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 4));

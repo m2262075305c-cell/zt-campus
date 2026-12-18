@@ -37,5 +37,8 @@
             android:name=".ui.ApiSettingsActivity"
             android:exported="true"
             tools:replace="android:exported" />
+        <activity
+            android:name=".widget.WidgetPreviewActivity"
+            android:exported="true" />
     </application>
 </manifest>
