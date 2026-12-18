@@ -407,6 +407,11 @@ public class LoginActivity extends Activity {
         caption.setLabelFor(input.getId());
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setMaxLines(1);
+        // 数字键盘（短信验证码）会重置 EditText 的测量高度，导致输入框塌成一行文字；
+        // 固定最小高度并垂直居中，保证两种模式高度一致。
+        input.setMinHeight(Ui.dp(this, 46));
+        input.setMinimumHeight(Ui.dp(this, 46));
+        input.setGravity(Gravity.CENTER_VERTICAL);
         input.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 62), 0);
         box.addView(input, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -454,6 +459,10 @@ public class LoginActivity extends Activity {
         } else {
             applyPasswordVisibility(password, false);
         }
+        // setInputType 会重建输入法/布局参数，这里每次把最小高度补回去（1.9.49 同类问题）。
+        password.setMinHeight(Ui.dp(this, 46));
+        password.setMinimumHeight(Ui.dp(this, 46));
+        password.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams toggleLp = (FrameLayout.LayoutParams) passwordToggle.getLayoutParams();
         toggleLp.width = Ui.dp(this, smsMode ? 104 : 56);
         passwordToggle.setLayoutParams(toggleLp);
@@ -506,6 +515,22 @@ public class LoginActivity extends Activity {
         progress.setText("正在请求学校发送短信…");
         updateSendCodeState();
         worker.execute(() -> {
+            // 验证码发码要求设备已有有效登录会话：本机若存了自动续期凭据，
+            // 先恢复会话再发码；否则服务端会回「输入手机号不合法」。
+            if (!config.hasSession() || TextUtils.isEmpty(config.sessionUserId)) {
+                if (TextUtils.isEmpty(config.sessionUserId)) {
+                    String sid = cn.ztu.campus.data.Identity.of(this).studentId;
+                    if (!TextUtils.isEmpty(sid)) {
+                        config.sessionUserId = sid;
+                        config.save();
+                    }
+                }
+                if (config.canAutoRelogin()) {
+                    cn.ztu.campus.net.SessionRenewer.reset();
+                    boolean renewed = cn.ztu.campus.net.SessionRenewer.tryRenew(config);
+                    android.util.Log.i("ZTC-SMS", "renew=" + renewed + " hasSession=" + config.hasSession());
+                }
+            }
             if (cn.ztu.campus.BuildConfig.DEBUG
                     && getIntent().getBooleanExtra("fresh_device", false)) {
                 // 诊断：丢弃旧设备密钥并重新握手，验证“旧配对失效”是否导致发码被拒。
