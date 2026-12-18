@@ -234,3 +234,4 @@ tools/selftest/    自建单测运行器（不依赖 Gradle test 任务）
 - [安全策略 SECURITY.md](SECURITY.md)
 - [许可证 LICENSE](LICENSE)（MIT）
 - [第三方参考与许可 docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)
+- [GitHub 红线清单 docs/GITHUB-REDLINES.md](docs/GITHUB-REDLINES.md)
