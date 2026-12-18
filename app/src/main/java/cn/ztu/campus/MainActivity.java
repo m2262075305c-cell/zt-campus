@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
      */
     public boolean loggedIn() {
         try {
-            return new cn.ztu.campus.net.ApiConfig(this).hasAnyLogin();
+            return new cn.ztu.campus.net.ApiConfig(this).hasSession();
         } catch (Exception exc) {
             // Keystore 不可用等极端情况按未登录处理，让用户重新登录。
             return false;

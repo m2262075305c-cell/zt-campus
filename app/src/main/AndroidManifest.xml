@@ -124,10 +124,6 @@
             android:exported="false"
             android:label="@string/title_cas" />
         <activity
-            android:name=".ui.WechatLoginActivity"
-            android:exported="false"
-            android:label="微信快捷登录" />
-        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"

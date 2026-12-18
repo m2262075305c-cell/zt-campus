@@ -66,6 +66,16 @@ public class ApiClient {
         return request("POST", path, jsonBody, null, null, null, true, true, true);
     }
 
+    /**
+     * 明文 JSON POST（不 AES 加密报文，但仍带 Token 头）。
+     * 部分 /open/auth/* 端点（短信发码、验证码登录）实测不接受密文 body：
+     * 用加密方式时服务端会把 phone/code 当空值，回「输入手机号不合法」「请传入验证码」。
+     */
+    public ApiResult postJsonPlain(String path, String jsonBody) {
+        return request("POST", path, jsonBody, null, null, "application/json;charset=UTF-8",
+                false, true, true);
+    }
+
     public ApiResult postForm(String path, String query) {
         return request("POST", path, null, query, null, null, false, true, true);
     }

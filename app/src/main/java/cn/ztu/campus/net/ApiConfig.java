@@ -62,9 +62,6 @@ public class ApiConfig {
     public String loginPassword;
     /** 会话过期时是否允许用已存密码自动重新登录（默认开，登录页可关）。 */
     public boolean autoRelogin;
-    /** 微信 CAS 已认证（课表/成绩/考试可用）；不等同于移动平台 sessionKey。 */
-    public boolean casQuickLogin;
-
     private final SharedPreferences prefs;
     private final SecurePrefs secure;
 
@@ -89,7 +86,6 @@ public class ApiConfig {
         useEncryption = prefs.getBoolean("useEncryption", true);
         loginPassword = secure.getSecret("loginPassword", "");
         autoRelogin = prefs.getBoolean("autoRelogin", true);
-        casQuickLogin = prefs.getBoolean("casQuickLogin", false);
         migratePlaintextSecrets();
     }
 
@@ -139,8 +135,7 @@ public class ApiConfig {
                 .putString("className", className == null ? "" : className)
                 .putString("department", department == null ? "" : department)
                 .putBoolean("useEncryption", useEncryption)
-                .putBoolean("autoRelogin", autoRelogin)
-                .putBoolean("casQuickLogin", casQuickLogin);
+                .putBoolean("autoRelogin", autoRelogin);
         secure.putSecret(editor, "aesKey", aesKeyBase64);
         secure.putSecret(editor, "accessToken", accessToken);
         secure.putSecret(editor, "sessionKey", sessionKey);
@@ -186,7 +181,6 @@ public class ApiConfig {
         // 退出登录必须同时抹掉续期凭据，否则下一次同步会把会话悄悄登回来，
         // 「退出登录」就成了摆设。
         loginPassword = "";
-        casQuickLogin = false;
         // 身份字段一起清掉，避免退出登录后「我的」仍显示上一次的姓名/班级/院系。
         userName = "";
         className = "";
@@ -196,19 +190,6 @@ public class ApiConfig {
 
     public boolean hasSession() {
         return sessionKey != null && !sessionKey.isEmpty();
-    }
-
-    /** 微信学校认证成功后记录真实 CAS 登录方式，不伪造移动平台 sessionKey。 */
-    public void markCasQuickLogin() {
-        casQuickLogin = true;
-        save();
-    }
-
-    /** 主界面门禁：完整移动平台会话，或用户已完成过的微信 CAS 教务认证。 */
-    public boolean hasAnyLogin() {
-        // 与 sessionKey 一样，这里保存的是本地登录状态，不假装服务端永不过期；
-        // 真正失效由下一次 syncAll 的响应判断，缓存仍可浏览，退出登录会清除此标记。
-        return hasSession() || casQuickLogin;
     }
 
     /** 有没有可用的 Token（手填的或自动拼的）。 */

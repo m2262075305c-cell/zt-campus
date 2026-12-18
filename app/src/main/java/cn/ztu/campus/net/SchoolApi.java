@@ -62,12 +62,32 @@ public class SchoolApi {
         }
     }
 
-    /** 短信登录第一步：学校平台只接受 {phone}，设备身份由 Unique-Code 传输头携带。 */
+    /**
+     * 发送短信验证码。
+     *
+     * 2026-12-18 在 MuMu 上对真实服务端逐步验证：
+     *   /open/auth/sendSmsCode → HTTP 404（不是服务端路径）
+     *   /open/auth/SendSms     → 200，报文必须 AES 加密（明文回 0006「AES解密密文」）
+     *   /open/auth/checkLoginPhone → 200，未绑定号码明确回「您的手机号还未绑定，请使用账号登录」
+     *
+     * 结论：先查手机号是否绑定，未绑定直接把它返回给界面，不再发一条注定失败的短信；
+     * 已绑定才走 SendSms。请求体按服务端协议只带 {phone}。
+     */
     public ApiResult sendSmsCode(String phone) {
         try {
+            String value = phone == null ? "" : phone.trim();
+            JSONObject probe = new JSONObject();
+            probe.put("phone", value);
+            ApiResult bound = client.postJson("/open/auth/checkLoginPhone", probe.toString());
+            if (!bound.isSuccess()) {
+                // 未绑定 / 号码非法：把服务端原话交给界面展示，避免用户以为“点了没反应”。
+                return bound;
+            }
             JSONObject body = new JSONObject();
-            body.put("phone", phone == null ? "" : phone.trim());
-            return client.postJson("/open/auth/SendSms", body.toString());
+            body.put("phone", value);
+            ApiResult result = client.postJson("/open/auth/SendSms", body.toString());
+            android.util.Log.i("ZTC-SMS", "sendSms " + result.summary());
+            return result;
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, "构造短信请求失败: " + exc.getMessage(), null, null, "", 0);
         }
@@ -91,8 +111,11 @@ public class SchoolApi {
     public ApiResult loginBySmsAndCapture(ApiConfig config, String phone, String code) {
         try {
             JSONObject body = new JSONObject();
-            body.put("userId", phone == null ? "" : phone.trim());
-            body.put("code", code == null ? "" : code.trim());
+            String phoneValue = phone == null ? "" : phone.trim();
+            String codeValue = code == null ? "" : code.trim();
+            // i昭院协议：{userId:手机号, code:短信码}，报文走 AES。
+            body.put("userId", phoneValue);
+            body.put("code", codeValue);
             ApiResult result = client.postJson("/open/auth/loginBySms", body.toString());
             if (result.isSuccess()) {
                 Session session = Session.fromLoginData(result.data);

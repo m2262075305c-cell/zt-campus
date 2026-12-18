@@ -66,7 +66,6 @@ public class LoginActivity extends Activity {
     private TextView privacyNote;
     private View reloginContainer;
     private TextView smsToggle;
-    private TextView wechatLogin;
     private boolean smsMode;
     private boolean sendingCode;
     private long smsCooldownUntil;
@@ -184,10 +183,6 @@ public class LoginActivity extends Activity {
         smsToggle.setContentDescription("切换到短信验证码登录");
         smsToggle.setOnClickListener(v -> setSmsMode(!smsMode));
         alternatives.addView(smsToggle, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
-        wechatLogin = Ui.text(this, "微信快捷登录", 14, Ui.PRIMARY);
-        wechatLogin.setGravity(Gravity.CENTER);
-        wechatLogin.setOnClickListener(v -> startWechatLogin());
-        alternatives.addView(wechatLogin, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
         form.addView(alternatives);
         applyLoginMode();
         updateLoginState();
@@ -539,7 +534,7 @@ public class LoginActivity extends Activity {
                     Toast.makeText(this, "验证码已发送，请查收学校短信", Toast.LENGTH_LONG).show();
                     password.requestFocus();
                 } else {
-                    error.setText("验证码发送失败：" + result.summary());
+                    error.setText(smsFailureText(result));
                     error.setVisibility(View.VISIBLE);
                 }
                 updateSendCodeState();
@@ -548,13 +543,21 @@ public class LoginActivity extends Activity {
         });
     }
 
-    private void startWechatLogin() {
-        if (running || sendingCode) return;
-        if (!agreement.isChecked()) {
-            Toast.makeText(this, "请先阅读并勾选《隐私政策》和《用户使用协议》", Toast.LENGTH_SHORT).show();
-            return;
+    private String smsFailureText(ApiResult result) {
+        String msg = result == null || result.msg == null ? "" : result.msg;
+        if (msg.contains("未绑定")) {
+            return "该手机号还未绑定学校账号。请先用学号密码登录，"
+                    + "或到「网上昭院 / i昭院」绑定手机号后再使用验证码登录。";
         }
-        startActivityForResult(new android.content.Intent(this, WechatLoginActivity.class), 71);
+        if (msg.contains("不合法")) return "手机号格式不正确，请检查后重试。";
+        return "验证码发送失败：" + (result == null ? "未知错误" : result.summary());
+    }
+
+    private String smsLoginFailureText(ApiResult result) {
+        String msg = result == null || result.msg == null ? "" : result.msg;
+        if (msg.contains("验证码")) return "验证码不正确或已过期，请重新获取。";
+        if (msg.contains("未绑定")) return "该手机号还未绑定学校账号，请改用学号密码登录。";
+        return "验证码登录未成功：" + (result == null ? "未知错误" : result.summary());
     }
 
     private void togglePasswordVisibility(EditText input) {
@@ -642,7 +645,7 @@ public class LoginActivity extends Activity {
                     ? api.loginBySmsAndCapture(config, user, pass)
                     : api.loginAndCapture(config, user, pass, config.schoolId);
             if (!loginResult.isSuccess()) {
-                finishFailure(smsMode ? "验证码登录未成功，请检查手机号、验证码或重新获取"
+                finishFailure(smsMode ? smsLoginFailureText(loginResult)
                                 : "登录未成功，请检查账号、密码和网络后重试",
                         "登录返回 HTTP " + loginResult.status + " · " + loginResult.summary());
                 return;
@@ -749,22 +752,6 @@ public class LoginActivity extends Activity {
             ui.post(() -> new android.app.AlertDialog.Builder(this).setTitle("登录提示")
                     .setMessage(content).setPositiveButton("知道了", null).show());
         });
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != 71 || resultCode != RESULT_OK) return;
-        rememberAgreement();
-        Toast.makeText(this, "微信认证成功，教务数据正在后台同步", Toast.LENGTH_LONG).show();
-        setResult(RESULT_OK);
-        android.content.Intent home = new android.content.Intent(this, cn.ztu.campus.MainActivity.class)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("open_tab", 0);
-        startActivity(home);
-        finish();
     }
 
     @Override

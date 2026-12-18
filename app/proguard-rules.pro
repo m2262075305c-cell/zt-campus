@@ -42,9 +42,6 @@
 -keep,allowoptimization class cn.ztu.campus.ui.CasLoginActivity {
     public <init>(...);
 }
--keep,allowoptimization class cn.ztu.campus.ui.WechatLoginActivity {
-    public <init>(...);
-}
 -keep,allowoptimization class cn.ztu.campus.ui.ApiSettingsActivity {
     public <init>(...);
 }
