@@ -4,5 +4,5 @@ versionCode=84
 versionName=1.9.53
 dex-count=1
 dex-0=classes.dex
-sha256-0=04bade0d7ee8438ec49984a35c1c5713ec5b970d9209a74c2847ef2a5506d787
-signed-at=2026-12-18T22:55:24+08:00
+sha256-0=cdd6b4ce78fcaae7350c5f58aa1a9e0de9ba536abfb65374e43a45767e4f6b93
+signed-at=2026-12-18T23:21:30+08:00

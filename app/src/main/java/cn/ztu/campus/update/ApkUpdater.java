@@ -37,8 +37,23 @@ import cn.ztu.campus.data.ShareProvider;
 public final class ApkUpdater {
 
     private static final int CONNECT_TIMEOUT = 12000;
-    /** 读超时是一次读操作的上限，不是整个 APK 的总时限。国内慢线路需要更宽松。 */
-    private static final int READ_TIMEOUT = 60000;
+    /** 单次读上限；太长会让「卡住」持续几分钟，25 秒没数据就判定停滞并换源。 */
+    private static final int READ_TIMEOUT = 25000;
+    /** 连续多久收不到任何字节就判定网络停滞。 */
+    private static final long STALL_LIMIT_MS = 45000L;
+
+    /** 可取消句柄：界面点取消后置位，下载循环尽快退出。 */
+    public static final class Handle {
+        private volatile boolean cancelled;
+
+        public void cancel() {
+            cancelled = true;
+        }
+
+        boolean isCancelled() {
+            return cancelled;
+        }
+    }
     /** 下载文件放在 cache 下的独立目录，方便失败时整体清理。 */
     private static final String DIR = "update";
 
@@ -57,6 +72,12 @@ public final class ApkUpdater {
     public static void download(final Context context, final String url, final String version,
                                 final long expectedSize, final String expectedSha256,
                                 final Progress callback) {
+        download(context, url, version, expectedSize, expectedSha256, callback, new Handle());
+    }
+
+    public static void download(final Context context, final String url, final String version,
+                                final long expectedSize, final String expectedSha256,
+                                final Progress callback, final Handle handle) {
         final Context app = context.getApplicationContext();
         final Handler ui = new Handler(Looper.getMainLooper());
         ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -65,7 +86,7 @@ public final class ApkUpdater {
             String error = null;
             try {
                 target = fetch(app, url, version, expectedSize, expectedSha256, percent ->
-                        ui.post(() -> callback.onProgress(percent)));
+                        ui.post(() -> callback.onProgress(percent)), handle);
             } catch (Throwable exc) {
                 error = describe(exc);
             } finally {
@@ -82,7 +103,7 @@ public final class ApkUpdater {
 
     private static File fetch(Context app, String url, String version,
                               long expectedSize, String expectedSha256,
-                              java.util.function.IntConsumer onPercent) throws Exception {
+                              java.util.function.IntConsumer onPercent, Handle handle) throws Exception {
         File dir = new File(app.getCacheDir(), DIR);
         if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("无法创建下载目录");
         String safeVersion = version == null ? "latest" : version.replaceAll("[^0-9A-Za-z._-]", "_");
@@ -100,7 +121,8 @@ public final class ApkUpdater {
             File part = partFile(dir, safeVersion, source);
             for (int attempt = 0; attempt < 2; attempt++) {
                 try {
-                    transfer(sources.get(source), part, expectedSize, onPercent);
+                    if (handle.isCancelled()) throw new java.io.IOException("已取消下载");
+                    transfer(sources.get(source), part, expectedSize, onPercent, handle);
                     verify(part, expectedSize, sha256);
                     if (!part.renameTo(out)) throw new java.io.IOException("无法保存更新包");
                     // 另一条线路的残片不再需要；当前版本完成后清掉，失败残片则保留续传。
@@ -129,7 +151,7 @@ public final class ApkUpdater {
 
     /** 单个来源的断点续传；网络中断保留 .part，下一次从已下载字节继续。 */
     private static void transfer(String url, File part, long expectedSize,
-                                 java.util.function.IntConsumer onPercent) throws Exception {
+                                 java.util.function.IntConsumer onPercent, Handle handle) throws Exception {
         long existing = part.exists() ? part.length() : 0L;
         if (expectedSize > 0 && existing > expectedSize) {
             part.delete();
@@ -174,7 +196,10 @@ public final class ApkUpdater {
             long done = offset;
             int n;
             int lastPercent = -1;
+            long lastDataAt = System.currentTimeMillis();
             while ((n = in.read(buf)) > 0) {
+                if (handle.isCancelled()) throw new java.io.IOException("已取消下载");
+                lastDataAt = System.currentTimeMillis();
                 fos.write(buf, 0, n);
                 done += n;
                 if (total > 0) {
@@ -183,6 +208,9 @@ public final class ApkUpdater {
                         lastPercent = percent;
                         if (onPercent != null) onPercent.accept(percent);
                     }
+                }
+                if (System.currentTimeMillis() - lastDataAt > STALL_LIMIT_MS) {
+                    throw new java.io.IOException("网络停滞超过 45 秒");
                 }
             }
             fos.flush();

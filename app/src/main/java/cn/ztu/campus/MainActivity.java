@@ -149,7 +149,15 @@ public class MainActivity extends Activity {
         progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
         progress.setIndeterminate(false);
         progress.setMax(100);
-        progress.setCancelable(false);
+        progress.setCancelable(true);
+        progress.setCanceledOnTouchOutside(false);
+        progress.setMessage("版本 " + info.version + "\n网络慢可以点取消，改用浏览器下载");
+        final cn.ztu.campus.update.ApkUpdater.Handle handle =
+                new cn.ztu.campus.update.ApkUpdater.Handle();
+        progress.setOnCancelListener(d -> {
+            handle.cancel();
+            showUpdateCancelled(info);
+        });
         progress.show();
 
         cn.ztu.campus.update.ApkUpdater.download(this, info.downloadUrl, info.version,
@@ -177,7 +185,28 @@ public class MainActivity extends Activity {
                             showUpdateDownloadFailed(info);
                         });
                     }
-                });
+                }, handle);
+    }
+
+    private void showUpdateCancelled(cn.ztu.campus.update.UpdateChecker.Info info) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("已取消下载")
+                .setMessage("可以重试，或到发布页用浏览器下载。")
+                .setPositiveButton("重试", (d, w) -> startInAppUpdate(info))
+                .setNeutralButton("浏览器下载", (d, w) -> openUpdatePage(info))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void openUpdatePage(cn.ztu.campus.update.UpdateChecker.Info info) {
+        try {
+            String url = info.pageUrl == null || info.pageUrl.isEmpty()
+                    ? info.downloadUrl : info.pageUrl;
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Exception exc) {
+            android.widget.Toast.makeText(this, "没有可用的浏览器", android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showUpdateDownloadFailed(cn.ztu.campus.update.UpdateChecker.Info info) {
@@ -185,6 +214,7 @@ public class MainActivity extends Activity {
                 .setTitle("更新包下载失败")
                 .setMessage(cn.ztu.campus.update.UpdateDisplayPolicy.downloadFailureMessage())
                 .setPositiveButton("重试", (d, w) -> startInAppUpdate(info))
+                .setNeutralButton("浏览器下载", (d, w) -> openUpdatePage(info))
                 .setNegativeButton("取消", null)
                 .show();
     }
