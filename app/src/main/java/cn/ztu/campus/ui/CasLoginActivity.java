@@ -43,6 +43,8 @@ public class CasLoginActivity extends Activity {
     private boolean fetching;
     private boolean backgrounded;
     private boolean syncQueued;
+    /** 只有「刚完成学校页认证」才自动回首页；复用旧会话时停留在本页，避免闪一下就消失。 */
+    private boolean autoContinue;
     private final cn.ztu.campus.net.JwxtSyncManager.Listener syncListener = this::onSyncFinished;
     /** 进来时教务会话仍有效：这时不清 Cookie，也不逼用户重新输密码。 */
     private boolean keepSession;
@@ -136,7 +138,7 @@ public class CasLoginActivity extends Activity {
                 // 会话有效：直接落到教务首页（用户能自己确认登录状态），后台立刻同步。
                 status.setText("教务会话仍有效，正在读取课表与成绩…");
                 web.loadUrl(JwxtClient.JWXT_MENU_URL);
-                syncGrades();
+                syncGrades(false);
             } else {
                 web.loadUrl(JwxtClient.CAS_LOGIN_URL);
             }
@@ -190,7 +192,7 @@ public class CasLoginActivity extends Activity {
                         && url.contains("/xtgl/") && !url.contains("login_slogin");
                 if (onJwxtHome && !fetching) {
                     status.setText("已进入教务，正在读取成绩…");
-                    syncGrades();
+                    syncGrades(true);
                 } else if (url != null && url.contains("login_slogin")) {
                     status.setText("教务显示了自己的登录页：可以直接在这里输入账号密码，或返回用统一身份认证登录");
                 } else if (url != null && url.contains(S(45)) && !url.contains("lyiotlogin")) {
@@ -306,8 +308,9 @@ public class CasLoginActivity extends Activity {
         }
     }
 
-    private void syncGrades() {
+    private void syncGrades(boolean autoContinue) {
         if (syncQueued) return;
+        this.autoContinue = autoContinue;
         fetching = true;
         syncQueued = true;
         // 会话 Cookie 立即落盘；完整课表/成绩/考试提取归应用级任务，不再归这个页面所有。
@@ -316,9 +319,9 @@ public class CasLoginActivity extends Activity {
                 getApplicationContext(), syncListener, 1500L);
         status.setText("教务已连接，正在后台提取课表、成绩与考试…");
         browse.setVisibility(View.VISIBLE);
-        // 不让人盯着进度条等：认证一完成就把主界面提到前台，本 Activity 保留在任务栈，
-        // WebView 和 Cookie 不销毁，后台同步结束后再自行收尾。
-        continueBrowsing();
+        // 只有刚完成学校页认证才自动回首页；复用旧会话时停在当前页，
+        // 否则用户点「统一身份认证」会看到页面闪一下就回到首页，像闪退。
+        if (autoContinue) continueBrowsing();
     }
 
     private void continueBrowsing() {
@@ -338,7 +341,8 @@ public class CasLoginActivity extends Activity {
             status.setText(result.message + "（" + result.semester + "）");
             setResult(RESULT_OK);
             if (!backgrounded) Toast.makeText(this, "教务数据已同步", Toast.LENGTH_LONG).show();
-            finish();
+            if (backgrounded || autoContinue) finish();
+            else browse.setVisibility(View.VISIBLE);
         } else if (result.message.startsWith("还没完成") && !backgrounded) {
             status.setText("请在上方页面完成统一身份认证");
             syncQueued = false;
