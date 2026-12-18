@@ -80,8 +80,21 @@ public class CasLoginActivity extends Activity {
         bar.setMax(100);
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 4)));
 
-        web = new WebView(this);
-        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // 某些机型/ROM 的 WebView 被禁用、正在更新或缺少 provider，new WebView() 会直接抛异常。
+        // 这里必须兜住，否则用户点「统一身份认证登录教务」就是闪退；失败时退回系统浏览器。
+        try {
+            web = new WebView(this);
+            root.addView(web, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        } catch (Throwable webError) {
+            web = null;
+            TextView fallback = Ui.caption(this,
+                    "系统 WebView 暂时不可用（可能被禁用或正在更新）。\n"
+                            + "可以点下面的按钮用系统浏览器完成统一身份认证，登录后回到 App 同步。");
+            fallback.setPadding(0, Ui.dp(this, 20), 0, Ui.dp(this, 20));
+            root.addView(fallback, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        }
 
         retry = Ui.button(this, "改用系统浏览器打开");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -109,17 +122,28 @@ public class CasLoginActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
+        if (web == null) {
+            status.setText("WebView 不可用，已切换为系统浏览器");
+            retry.setVisibility(View.VISIBLE);
+            return;
+        }
         setupWeb();
         android.util.Log.i("ZTC-CAS", "keepSession=" + keepSession
                 + " hasSession=" + JwxtClient.hasSession()
                 + " clearCookies=" + !keepSession);
-        if (keepSession) {
-            // 会话有效：直接落到教务首页（用户能自己确认登录状态），后台立刻同步。
-            status.setText("教务会话仍有效，正在读取课表与成绩…");
-            web.loadUrl(JwxtClient.JWXT_MENU_URL);
-            syncGrades();
-        } else {
-            web.loadUrl(JwxtClient.CAS_LOGIN_URL);
+        try {
+            if (keepSession) {
+                // 会话有效：直接落到教务首页（用户能自己确认登录状态），后台立刻同步。
+                status.setText("教务会话仍有效，正在读取课表与成绩…");
+                web.loadUrl(JwxtClient.JWXT_MENU_URL);
+                syncGrades();
+            } else {
+                web.loadUrl(JwxtClient.CAS_LOGIN_URL);
+            }
+        } catch (Throwable loadError) {
+            status.setText("认证页加载失败：" + loadError.getClass().getSimpleName()
+                    + "，可点下面按钮用系统浏览器打开");
+            retry.setVisibility(View.VISIBLE);
         }
     }
 
