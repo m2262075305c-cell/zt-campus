@@ -76,17 +76,11 @@ public class SchoolApi {
     public ApiResult sendSmsCode(String phone) {
         try {
             String value = phone == null ? "" : phone.trim();
-            JSONObject probe = new JSONObject();
-            probe.put("phone", value);
-            ApiResult bound = client.postJson("/open/auth/checkLoginPhone", probe.toString());
-            if (!bound.isSuccess()) {
-                // 未绑定 / 号码非法：把服务端原话交给界面展示，避免用户以为“点了没反应”。
-                return bound;
-            }
+            // 与官方客户端完全一致：body 只有 {"phone":...}（抓包密文长度 44，正好对应 24 字节明文）。
             JSONObject body = new JSONObject();
             body.put("phone", value);
             ApiResult result = client.postJson("/open/auth/SendSms", body.toString());
-            android.util.Log.i("ZTC-SMS", "sendSms " + result.summary());
+            android.util.Log.i("ZTC-SMS", "sendSms " + result.summary() + " data=" + result.data);
             return result;
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, "构造短信请求失败: " + exc.getMessage(), null, null, "", 0);
@@ -98,6 +92,8 @@ public class SchoolApi {
         try {
             JSONObject body = new JSONObject();
             body.put("phone", phone == null ? "" : phone.trim());
+            body.put("schoolId", cn.ztu.campus.security.SecureStrings.s(34));
+            body.put("clientVersion", cn.ztu.campus.net.ApiConfig.CLIENT_VERSION);
             return client.postJson("/open/auth/checkLoginPhone", body.toString());
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, "构造手机号校验失败: " + exc.getMessage(), null, null, "", 0);
@@ -124,6 +120,31 @@ public class SchoolApi {
             return result;
         } catch (Exception exc) {
             return new ApiResult(false, -1, null, "构造验证码登录报文失败: " + exc.getMessage(), null, null, "", 0);
+        }
+    }
+
+    /**
+     * 设备（游客）登录：官方客户端在真正登录前先用设备码换一个匿名会话，
+     * 之后 checkLoginPhone / SendSms 的 Access-Token 就是这枚会话签出来的。
+     * 我们原来没做这一步，服务端把发码请求当成非法设备，回「输入手机号不合法」。
+     */
+    public ApiResult loginByDeviceAndCapture(ApiConfig config, String deviceCode) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("deviceId", deviceCode == null ? "" : deviceCode);
+            body.put("imei", deviceCode == null ? "" : deviceCode);
+            body.put("schoolId", cn.ztu.campus.security.SecureStrings.s(34));
+            body.put("clientVersion", ApiConfig.CLIENT_VERSION);
+            body.put("deviceType", "1");
+            ApiResult result = client.postJson("/open/auth/loginByDevice", body.toString());
+            if (result.isSuccess()) {
+                Session session = Session.fromLoginData(result.data);
+                if (session != null) config.applySession(session);
+            }
+            android.util.Log.i("ZTC-SMS", "loginByDevice " + result.summary());
+            return result;
+        } catch (Exception exc) {
+            return new ApiResult(false, -1, null, "构建设备登录报文失败: " + exc.getMessage(), null, null, "", 0);
         }
     }
 

@@ -506,6 +506,13 @@ public class LoginActivity extends Activity {
         progress.setText("正在请求学校发送短信…");
         updateSendCodeState();
         worker.execute(() -> {
+            if (cn.ztu.campus.BuildConfig.DEBUG
+                    && getIntent().getBooleanExtra("fresh_device", false)) {
+                // 诊断：丢弃旧设备密钥并重新握手，验证“旧配对失效”是否导致发码被拒。
+                config.uniqueCode = "";
+                config.aesKeyBase64 = "";
+                config.save();
+            }
             ApiClient client = new ApiClient(config);
             SchoolApi api = new SchoolApi(client);
             if (TextUtils.isEmpty(config.uniqueCode) || !client.canEncrypt()) {
@@ -524,7 +531,10 @@ public class LoginActivity extends Activity {
                 Handshake.apply(config, outcome);
                 api = new SchoolApi(new ApiClient(config));
             }
-            ApiResult result = api.sendSmsCode(phone);
+            // debug 诊断：只查手机号绑定状态，不真正发短信。
+            boolean checkOnly = cn.ztu.campus.BuildConfig.DEBUG
+                    && getIntent().getBooleanExtra("sms_check_only", false);
+            ApiResult result = checkOnly ? api.checkLoginPhone(phone) : api.sendSmsCode(phone);
             ui.post(() -> {
                 sendingCode = false;
                 updateLoginState();
@@ -549,7 +559,10 @@ public class LoginActivity extends Activity {
             return "该手机号还未绑定学校账号。请先用学号密码登录，"
                     + "或到「网上昭院 / i昭院」绑定手机号后再使用验证码登录。";
         }
-        if (msg.contains("不合法")) return "手机号格式不正确，请检查后重试。";
+        if (msg.contains("不合法")) {
+            return "学校服务端未接受该手机号。请确认号码已绑定学校账号，"
+                    + "并先在本机用学号密码登录过一次——验证码发送依赖设备的登录会话。";
+        }
         return "验证码发送失败：" + (result == null ? "未知错误" : result.summary());
     }
 
