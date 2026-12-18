@@ -119,7 +119,7 @@ public class LoginActivity extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         formTitle.addView(Ui.pill(this, "移动平台", Ui.withAlpha(Ui.PRIMARY, 20), Ui.PRIMARY));
         form.addView(formTitle);
-        TextView formSubtitle = Ui.caption(this, "使用学号和学校移动平台密码");
+        TextView formSubtitle = Ui.caption(this, "使用学号或手机号与学校移动平台密码");
         loginModeSubtitle = formSubtitle;
         formSubtitle.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 12));
         form.addView(formSubtitle);
@@ -446,9 +446,10 @@ public class LoginActivity extends Activity {
     private void applyLoginMode() {
         if (accountCaption == null || passwordCaption == null) return;
         loginModeTitle.setText(smsMode ? "短信登录" : "账号登录");
-        loginModeSubtitle.setText(smsMode ? "使用学校绑定的手机号和短信验证码" : "使用学号和学校移动平台密码");
-        accountCaption.setText(smsMode ? "手机号" : "学号");
-        account.setHint(smsMode ? "请输入学校绑定的手机号" : "请输入学号");
+        loginModeSubtitle.setText(smsMode ? "使用学校绑定的手机号和短信验证码"
+                : "使用学号或手机号与学校移动平台密码");
+        accountCaption.setText(smsMode ? "手机号" : "学号 / 手机号");
+        account.setHint(smsMode ? "请输入学校绑定的手机号" : "请输入学号或绑定手机号");
         account.setInputType(smsMode ? InputType.TYPE_CLASS_PHONE : InputType.TYPE_CLASS_NUMBER);
         account.setSelection(account.getText().length());
         passwordCaption.setText(smsMode ? "短信验证码" : "密码");
