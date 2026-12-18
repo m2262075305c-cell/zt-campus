@@ -62,7 +62,8 @@ Canvas 独立实现几何边缘带与渐变高光，未引入 React、WebView �
 
 雨课堂相关功能参考了以下开源项目的**协议实现**，用于确认端点、请求头、载荷字段与错误码：
 
-- `AneryCoft/course_helper` 1.2.6（GPL v3）—— 仅参考其雨课堂部分：
+- `AneryCoft/course_helper` 1.2.8（GPL v3）—— 参考其雨课堂签到类型、题目模型与课堂活动交互，
+  均为独立 Java 重写，未复制其 Flutter 源码：
   `lib/api/course.dart`、`lib/pages/presentation/`、`lib/models/presentation.dart`。
   2026-12-11 另核对了 `lib/api/login.dart`、`lib/api/api_service.dart` 与
   `lib/pages/login.dart`，用于确认扫码长轮询、验证码/密码 App 登录端点、请求头及

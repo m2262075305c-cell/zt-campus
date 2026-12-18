@@ -30,6 +30,8 @@ import java.util.concurrent.Executors;
 import cn.ztu.campus.yuketang.LessonSocket;
 import cn.ztu.campus.yuketang.QrTicket;
 import cn.ztu.campus.yuketang.YklLesson;
+import cn.ztu.campus.yuketang.YklPresentation;
+import cn.ztu.campus.yuketang.YklProblem;
 import cn.ztu.campus.yuketang.YuketangCheckinService;
 import cn.ztu.campus.yuketang.YuketangCheckinStore;
 import cn.ztu.campus.yuketang.YuketangLoginPolicy;
@@ -66,6 +68,11 @@ public final class YuketangActivity extends Activity {
     private CaptchaCallback pendingCaptchaCallback;
 
     private LessonSocket socket;
+    /** 课堂动态：课件、发题、签到的实时流水。 */
+    private TextView timelineView;
+    private LinearLayout problemBox;
+    private final StringBuilder timeline = new StringBuilder();
+    private YklLesson liveLesson;
 
     private static final int REQUEST_NOTIFICATIONS = 2102;
     private static final int REQUEST_SCAN_QR = 2103;
@@ -442,7 +449,33 @@ public final class YuketangActivity extends Activity {
                         + "此时用这个按钮扫描教师端的二维码。二维码 5 分钟过期。"));
         content.addView(actions, cardParams());
 
+        LinearLayout live = Ui.card(this);
+        live.addView(Ui.bold(this, "课堂动态", 16, Ui.TEXT));
+        live.addView(Ui.caption(this, "连上课堂后，这里会实时显示课件、发题与签到；发题可直接作答。"));
+        timelineView = Ui.caption(this, "尚未连接课堂。点下面课堂卡片的「进入课堂」开始。");
+        live.addView(timelineView);
+        problemBox = Ui.linear(this, true);
+        live.addView(problemBox);
+        content.addView(live, cardParams());
+
         loadLessons();
+    }
+
+    private void appendTimeline(String line) {
+        String time = new java.text.SimpleDateFormat("HH:mm:ss", Locale.CHINA)
+                .format(new java.util.Date());
+        if (timeline.length() > 0) timeline.insert(0, "\n");
+        timeline.insert(0, time + "  " + line);
+        // 只保留最近 12 条，避免卡片无限变长。
+        String[] lines = timeline.toString().split("\n");
+        StringBuilder trimmed = new StringBuilder();
+        for (int i = 0; i < Math.min(12, lines.length); i++) {
+            if (i > 0) trimmed.append('\n');
+            trimmed.append(lines[i]);
+        }
+        timeline.setLength(0);
+        timeline.append(trimmed);
+        if (timelineView != null) timelineView.setText(timeline.toString());
     }
 
     // ==================================================================
@@ -1003,6 +1036,7 @@ public final class YuketangActivity extends Activity {
             ui.post(() -> {
                 if (result.ok) {
                     setStatus("签到成功");
+                    appendTimeline("签到成功：" + lesson.displayName());
                     renderLessons(session.onLesson());
                 } else {
                     setStatus("签到失败：" + result.message);
@@ -1013,14 +1047,19 @@ public final class YuketangActivity extends Activity {
 
     private void connectLesson(YklLesson lesson) {
         disconnectSocket();
+        liveLesson = lesson;
+        if (problemBox != null) problemBox.removeAllViews();
+        appendTimeline("开始连接课堂：" + lesson.displayName());
         setStatus("正在连接课堂…");
         worker.execute(() -> {
             LessonSocket listener = new LessonSocket(session.http(), lesson,
                     new LessonSocket.Listener() {
                         @Override
                         public void onPresentation(String presentationId, int pageIndex) {
-                            ui.post(() -> setStatus("课件：" + describePresentation(
-                                    presentationId, pageIndex)));
+                            ui.post(() -> {
+                                setStatus("课件：" + describePresentation(presentationId, pageIndex));
+                                appendTimeline("课件更新 · 第 " + pageIndex + " 页");
+                            });
                         }
 
                         @Override
@@ -1029,25 +1068,169 @@ public final class YuketangActivity extends Activity {
                             ui.post(() -> {
                                 setStatus("老师发题了（第 " + pageIndex + " 页）"
                                         + (isExtend ? "，已延长答题时间" : ""));
+                                appendTimeline((isExtend ? "延长答题时间 · " : "发题 · ")
+                                        + "第 " + pageIndex + " 页");
                                 Toast.makeText(YuketangActivity.this,
-                                        "雨课堂发题了，请前往微信或网页作答",
+                                        "雨课堂发题了，可在「课堂动态」里作答",
                                         Toast.LENGTH_LONG).show();
+                                loadProblem(lesson, problemId, presentationId, pageIndex);
                             });
                         }
 
                         @Override
                         public void onDisconnected(String reason) {
-                            ui.post(() -> setStatus("课堂连接已断开：" + reason));
+                            ui.post(() -> {
+                                setStatus("课堂连接已断开：" + reason);
+                                appendTimeline("连接断开：" + reason);
+                            });
                         }
 
                         @Override
                         public void onConnected() {
-                            ui.post(() -> setStatus("已连接课堂，等待老师操作"));
+                            ui.post(() -> {
+                                setStatus("已连接课堂，等待老师操作");
+                                appendTimeline("课堂已连接，开始监听");
+                            });
                         }
                     });
             listener.connect();
             socket = listener;
         });
+    }
+
+
+    // ==================================================================
+    // 课堂发题：拉课件 → 渲染题目 → 就地作答
+    // ==================================================================
+
+    private void loadProblem(YklLesson lesson, long problemId, String presentationId, int pageIndex) {
+        appendTimeline("正在拉取第 " + pageIndex + " 页题目…");
+        worker.execute(() -> {
+            YklPresentation presentation = session.fetchPresentation(
+                    presentationId, lesson.lessonId, lesson.authorization);
+            YklProblem problem = presentation.findByProblemId(problemId);
+            ui.post(() -> {
+                if (problem == null) {
+                    appendTimeline("题目解析失败：可能老师已收题或课件未同步");
+                    return;
+                }
+                appendTimeline("已取到题目：" + problem.typeName());
+                renderProblemCard(lesson, problem);
+            });
+        });
+    }
+
+    private void renderProblemCard(YklLesson lesson, YklProblem problem) {
+        if (problemBox == null) return;
+        // 最多保留最近 3 道题，避免卡片过长。
+        while (problemBox.getChildCount() >= 3) problemBox.removeViewAt(0);
+
+        LinearLayout card = Ui.card(this);
+        LinearLayout head = Ui.linear(this, false);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.pill(this, problem.typeName(), Ui.withAlpha(Ui.PRIMARY, 28), Ui.PRIMARY));
+        if (problem.score > 0) {
+            long whole = (long) problem.score;
+            String scoreText = problem.score == (double) whole
+                    ? String.valueOf(whole) : String.valueOf(problem.score);
+            TextView score = Ui.caption(this, scoreText + " 分");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            score.setGravity(Gravity.END);
+            head.addView(score, lp);
+        }
+        card.addView(head);
+        card.addView(Ui.text(this, problem.body, 15, Ui.TEXT));
+
+        final java.util.Set<String> chosen = new java.util.LinkedHashSet<>();
+        if (problem.isChoice()) {
+            boolean single = problem.problemType != YuketangProtocol.TYPE_MULTIPLE;
+            for (YklProblem.Option option : problem.options) {
+                TextView row = Ui.text(this, option.key + ". " + option.value, 14, Ui.TEXT);
+                row.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+                row.setBackground(Ui.round(this, Ui.SHEET, 10, Ui.BORDER, 1));
+                row.setOnClickListener(v -> {
+                    if (single) {
+                        chosen.clear();
+                        for (int i = 0; i < card.getChildCount(); i++) {
+                            View child = card.getChildAt(i);
+                            if (child instanceof TextView && child != row
+                                    && child.getTag() != null) {
+                                child.setBackground(Ui.round(this, Ui.SHEET, 10, Ui.BORDER, 1));
+                            }
+                        }
+                    }
+                    if (chosen.contains(option.key)) {
+                        chosen.remove(option.key);
+                        row.setBackground(Ui.round(this, Ui.SHEET, 10, Ui.BORDER, 1));
+                    } else {
+                        chosen.add(option.key);
+                        row.setBackground(Ui.round(this,
+                                Ui.withAlpha(Ui.PRIMARY, 30), 10, Ui.PRIMARY, 1));
+                    }
+                });
+                row.setTag(option.key);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = Ui.dp(this, 6);
+                card.addView(row, lp);
+            }
+        }
+
+        EditText subjective = null;
+        if (problem.problemType == YuketangProtocol.TYPE_SUBJECTIVE) {
+            subjective = Ui.input(this, "输入你的回答");
+            subjective.setMinLines(2);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, 8);
+            card.addView(subjective, lp);
+        } else if (problem.problemType == YuketangProtocol.TYPE_BLANK) {
+            card.addView(Ui.caption(this, "填空题共 " + problem.blankCount + " 空，请到雨课堂客户端作答。"));
+        }
+
+        final EditText input = subjective;
+        TextView submit = Ui.button(this, "提交答案");
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 10);
+        card.addView(submit, slp);
+        submit.setOnClickListener(v -> {
+            if (problem.problemType == YuketangProtocol.TYPE_BLANK) {
+                Toast.makeText(this, "填空题暂不支持在这里提交", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (problem.isChoice() && chosen.isEmpty()) {
+                Toast.makeText(this, "先选择答案", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (problem.problemType == YuketangProtocol.TYPE_SUBJECTIVE
+                    && (input == null || input.getText().toString().trim().isEmpty())) {
+                Toast.makeText(this, "先输入回答", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            submit.setEnabled(false);
+            submit.setText("提交中…");
+            java.util.List<String> keys = new java.util.ArrayList<>(chosen);
+            String text = input == null ? "" : input.getText().toString().trim();
+            worker.execute(() -> {
+                boolean ok = session.answerProblem(lesson.lessonId, problem, keys, text,
+                        lesson.authorization);
+                ui.post(() -> {
+                    submit.setEnabled(true);
+                    submit.setText(ok ? "已提交，可重新作答" : "提交失败，点此重试");
+                    card.setAlpha(ok ? 0.75f : 1f);
+                    appendTimeline(ok ? "已提交：" + problem.typeName() : "提交失败：" + problem.typeName());
+                    Toast.makeText(this, ok ? "答案已提交" : "提交失败，请稍后再试",
+                            Toast.LENGTH_SHORT).show();
+                });
+            });
+        });
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = Ui.dp(this, 10);
+        problemBox.addView(card, cardLp);
     }
 
     private void disconnectSocket() {

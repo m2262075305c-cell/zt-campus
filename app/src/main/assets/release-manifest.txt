@@ -1,8 +1,8 @@
 format=1
 package=cn.ztu.campus
-versionCode=82
-versionName=1.9.51
+versionCode=83
+versionName=1.9.52
 dex-count=1
 dex-0=classes.dex
-sha256-0=1ada9410217adb0d0663aac5c581172c6da3b7951b07f451dda66cf70e98d885
-signed-at=2026-12-18T14:55:02+08:00
+sha256-0=050e296bd9193639cc20da7fef85c3397e0ffd217f8f5cca54902a7a5f8acd21
+signed-at=2026-12-18T21:46:48+08:00
