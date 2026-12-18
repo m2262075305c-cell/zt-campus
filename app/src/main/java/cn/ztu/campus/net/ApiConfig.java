@@ -64,8 +64,11 @@ public class ApiConfig {
     public boolean autoRelogin;
     private final SharedPreferences prefs;
     private final SecurePrefs secure;
+    /** 生成设备 Token 需要 ANDROID_ID（与 i昭院 的 r.c(context) 一致）。 */
+    private final Context appContext;
 
     public ApiConfig(Context context) {
+        appContext = context.getApplicationContext();
         secure = new SecurePrefs(context, PREFS);
         prefs = secure.raw();
         baseUrl = prefs.getString("baseUrl", cn.ztu.campus.security.SecureStrings.s(1));
@@ -200,7 +203,24 @@ public class ApiConfig {
 
     public String buildToken() {
         if (accessToken != null && accessToken.trim().length() > 2) return accessToken.trim();
-        if (!hasSession()) return "";
+        if (!hasSession()) {
+            if (uniqueCode == null || uniqueCode.isEmpty()) return "";
+            // i昭院 冷启动发码（h() 路径）的 Access-Token 明文只有 7 个字段，不含 deviceId；
+            // 长度约 140 字节 → Base64 后正好 192 字符，与抓包一致。
+            // JSON: {clientVersion,currentTime,deviceModel,sessionKey,userId,userType,xxdm}
+            StringBuilder guest = new StringBuilder("{");
+            guest.append("\"clientVersion\":\"").append(CLIENT_VERSION).append("\"");
+            guest.append(",\"currentTime\":\"").append(System.currentTimeMillis()).append("\"");
+            guest.append(",\"deviceModel\":\"");
+            guest.append(android.os.Build.MODEL == null ? "" : android.os.Build.MODEL.trim().replace(" ", "_"));
+            guest.append("\"");
+            guest.append(",\"sessionKey\":\"\"");
+            guest.append(",\"userId\":\"\"");
+            guest.append(",\"userType\":\"\"");
+            guest.append(",\"xxdm\":\"").append(nullToEmpty(schoolId)).append("\"");
+            guest.append("}");
+            return guest.toString();
+        }
         StringBuilder sb = new StringBuilder("{");
         sb.append("\"clientVersion\":\"").append(CLIENT_VERSION).append("\"");
         sb.append(",\"deviceModel\":\"");
