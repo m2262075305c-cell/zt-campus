@@ -191,6 +191,11 @@ public class ApiConfig {
         save();
     }
 
+    /** 供需要 ANDROID_ID 的登录报文使用。 */
+    public Context context() {
+        return appContext;
+    }
+
     public boolean hasSession() {
         return sessionKey != null && !sessionKey.isEmpty();
     }
@@ -217,7 +222,7 @@ public class ApiConfig {
             guest.append(",\"sessionKey\":\"\"");
             guest.append(",\"userId\":\"\"");
             guest.append(",\"userType\":\"\"");
-            guest.append(",\"xxdm\":\"").append(nullToEmpty(schoolId)).append("\"");
+            guest.append(",\"xxdm\":\"\"");
             guest.append("}");
             return guest.toString();
         }

@@ -76,9 +76,10 @@ public class SchoolApi {
     public ApiResult sendSmsCode(String phone) {
         try {
             String value = phone == null ? "" : phone.trim();
-            // 与官方客户端完全一致：body 只有 {"phone":...}（抓包密文长度 44，正好对应 24 字节明文）。
+            // 运行时 Hook OpenSSL 抓到的官方明文是 {"phoneNum":"..."}，不是 phone。
+            // 之前一直回「输入手机号不合法」就是因为服务端读不到 phoneNum。
             JSONObject body = new JSONObject();
-            body.put("phone", value);
+            body.put("phoneNum", value);
             ApiResult result = client.postJson("/open/auth/SendSms", body.toString());
             android.util.Log.i("ZTC-SMS", "sendSms " + result.summary() + " data=" + result.data);
             return result;
@@ -109,9 +110,35 @@ public class SchoolApi {
             JSONObject body = new JSONObject();
             String phoneValue = phone == null ? "" : phone.trim();
             String codeValue = code == null ? "" : code.trim();
-            // i昭院协议：{userId:手机号, code:短信码}，报文走 AES。
-            body.put("userId", phoneValue);
-            body.put("code", codeValue);
+            // 官方明文字段（EVP Hook 抓取，一字不差）：
+            // {"passw":"","schoolId":"ZTXY","userId":"","androidClientVersionCode":"9",
+            //  "checkCode":"<验证码>","city":"","clientVersion":"3.2.0","deviceId":"<androidId>",
+            //  "deviceModel":"<MODEL>","deviceType":"1","deviceVersion":"<RELEASE>",
+            //  "imei":"<androidId>","latitude":"","longitude":"","phoneNum":"<手机号>",
+            //  "province":"","serverApiVersion":"3.2.0"}
+            String androidId = "";
+            try {
+                androidId = android.provider.Settings.Secure.getString(
+                        config.context().getContentResolver(), "android_id");
+            } catch (Exception ignored) { }
+            if (androidId == null) androidId = "";
+            body.put("passw", "");
+            body.put("schoolId", "ZTXY");
+            body.put("userId", "");
+            body.put("androidClientVersionCode", "9");
+            body.put("checkCode", codeValue);
+            body.put("city", "");
+            body.put("clientVersion", ApiConfig.CLIENT_VERSION);
+            body.put("deviceId", androidId);
+            body.put("deviceModel", android.os.Build.MODEL == null ? "" : android.os.Build.MODEL);
+            body.put("deviceType", "1");
+            body.put("deviceVersion", android.os.Build.VERSION.RELEASE == null ? "" : android.os.Build.VERSION.RELEASE);
+            body.put("imei", androidId);
+            body.put("latitude", "");
+            body.put("longitude", "");
+            body.put("phoneNum", phoneValue);
+            body.put("province", "");
+            body.put("serverApiVersion", ApiConfig.CLIENT_VERSION);
             ApiResult result = client.postJson("/open/auth/loginBySms", body.toString());
             if (result.isSuccess()) {
                 Session session = Session.fromLoginData(result.data);

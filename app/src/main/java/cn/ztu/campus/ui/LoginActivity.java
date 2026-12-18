@@ -585,10 +585,7 @@ public class LoginActivity extends Activity {
             return "该手机号还未绑定学校账号。请先用学号密码登录，"
                     + "或到「网上昭院 / i昭院」绑定手机号后再使用验证码登录。";
         }
-        if (msg.contains("不合法")) {
-            return "学校服务端未接受该手机号。请确认号码已绑定学校账号，"
-                    + "并先在本机用学号密码登录过一次——验证码发送依赖设备的登录会话。";
-        }
+        if (msg.contains("不合法")) return "手机号格式不正确或未绑定学校账号，请检查后重试。";
         return "验证码发送失败：" + (result == null ? "未知错误" : result.summary());
     }
 

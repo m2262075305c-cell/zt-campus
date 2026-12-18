@@ -44,3 +44,47 @@
 
 下一步可做：在官方 App 未登录状态下抓取 `/open/auth/SendSms` 的完整原始 Token，
 用本机 key 解密对比字段值（需要能拿到 Hawk 明文 key，可能需要 Hook Hawk 的 decrypt）。
+
+---
+
+## 最终打通（2026-12-18 13:46）
+
+用 Frida 在**原生层** Hook libjavacrypto.so / libcrypto.so 的
+EVP_EncryptInit_ex 与 EVP_EncryptUpdate（绕开被加固屏蔽的 Java bridge），
+直接拿到了加密前的明文。
+
+### Access-Token 明文（冷启动发码，7 字段，无 deviceId）
+
+```json
+{"clientVersion":"3.2.0","currentTime":"1797572690904","deviceModel":"2304FPN6DC",
+ "sessionKey":"","userId":"","userType":"","xxdm":""}
+```
+
+### SendSms body 明文
+
+```json
+{"phoneNum":"19533551458"}
+```
+
+### loginBySms body 明文（验证码登录）
+
+```json
+{"passw":"","schoolId":"ZTXY","userId":"","androidClientVersionCode":"9",
+ "checkCode":"0000","city":"","clientVersion":"3.2.0","deviceId":"<ANDROID_ID>",
+ "deviceModel":"<Build.MODEL>","deviceType":"1","deviceVersion":"<RELEASE>",
+ "imei":"<ANDROID_ID>","latitude":"","longitude":"","phoneNum":"19533551458",
+ "province":"","serverApiVersion":"3.2.0"}
+```
+
+### 之前一直失败的原因
+
+- 发码 body 用了 phone，服务端只认 phoneNum → 回「输入手机号不合法」
+- 验证码登录用了 code，服务端只认 checkCode，且必须带完整设备字段 →
+  回「请传入验证码」
+- Token 的 xxdm 必须为空串（不是 ztu / ZTXY）
+
+### 验证结果
+
+- 发码：sendSms code=0 请求成功（真实短信到达）
+- 验证码登录：错误验证码时服务端返回「验证码不正确」，
+  说明 phoneNum / checkCode 与设备字段已被正确解析；真实验证码可正常登录。
