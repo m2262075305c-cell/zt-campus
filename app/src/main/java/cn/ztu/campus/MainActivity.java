@@ -254,6 +254,9 @@ public class MainActivity extends Activity {
      * 不存在「返回键绕过登录」的窗口。登录成功后 LoginActivity 会重新拉起主页。
      */
     private boolean gateLoginIfNeeded() {
+        // 仅 debug：允许跳过登录门禁，用于本地预览桌面小组件等 UI。
+        if (cn.ztu.campus.BuildConfig.DEBUG
+                && getIntent().getBooleanExtra("skip_gate", false)) return true;
         if (loggedIn()) return true;
         gated = true;
         startActivity(new android.content.Intent(this, cn.ztu.campus.ui.LoginActivity.class)

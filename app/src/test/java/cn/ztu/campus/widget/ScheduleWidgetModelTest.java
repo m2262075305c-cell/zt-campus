@@ -63,4 +63,37 @@ public class ScheduleWidgetModelTest {
         m = ScheduleWidgetModel.build(Arrays.asList(course("明天", 2, 1, false)), 4, true, 1, 3);
         assertEquals("今天没有课", m.emptyMessage);
     }
+
+
+    @Test public void parseSpan_readsClockRange() {
+        int[] s = ScheduleWidgetModel.parseSpan("08:00-09:40");
+        assertEquals(480, s[0]);
+        assertEquals(580, s[1]);
+        assertEquals(-1, ScheduleWidgetModel.parseSpan("")[0]);
+        assertEquals(-1, ScheduleWidgetModel.parseSpan("bad")[1]);
+    }
+
+    @Test public void status_marksCurrentAndNext() {
+        cn.ztu.campus.data.Models.clearSectionTimes();
+        cn.ztu.campus.data.Models.setSectionTime(1, "08:00", "08:45");
+        cn.ztu.campus.data.Models.setSectionTime(2, "08:55", "09:40");
+        cn.ztu.campus.data.Models.setSectionTime(3, "10:00", "10:45");
+        cn.ztu.campus.data.Models.setSectionTime(4, "10:55", "11:40");
+        Models.Course first = course("第一门", 1, 1, false);
+        Models.Course second = course("第二门", 1, 3, false);
+        List<Models.Course> list = Arrays.asList(first, second);
+
+        ScheduleWidgetModel during = ScheduleWidgetModel.build(list, 4, true, 1, 3, 9 * 60);
+        assertEquals(ScheduleWidgetModel.STATUS_NOW, during.entries.get(0).status);
+        assertEquals(ScheduleWidgetModel.STATUS_NEXT, during.entries.get(1).status);
+
+        ScheduleWidgetModel between = ScheduleWidgetModel.build(list, 4, true, 1, 3, 9 * 60 + 50);
+        assertEquals(ScheduleWidgetModel.STATUS_NONE, between.entries.get(0).status);
+        assertEquals(ScheduleWidgetModel.STATUS_NEXT, between.entries.get(1).status);
+
+        ScheduleWidgetModel after = ScheduleWidgetModel.build(list, 4, true, 1, 3, 12 * 60);
+        assertEquals(ScheduleWidgetModel.STATUS_NONE, after.entries.get(0).status);
+        assertEquals(ScheduleWidgetModel.STATUS_NONE, after.entries.get(1).status);
+        cn.ztu.campus.data.Models.clearSectionTimes();
+    }
 }
