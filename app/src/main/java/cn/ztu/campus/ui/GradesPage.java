@@ -490,20 +490,30 @@ public class GradesPage implements Page {
             meta.append(" · 学分绩 ").append(String.format(Locale.CHINA, "%.2f", cardCreditPoint));
         }
         if (!TextUtils.isEmpty(grade.examType)) meta.append(" · ").append(grade.examType);
-        // 排名（教务 pm 字段）直接上卡片，不再只藏在详情弹窗里；没给就不显示。
-        if (!TextUtils.isEmpty(grade.rank)) meta.append(" · 排名 ").append(grade.rank);
         info.addView(Ui.caption(activity, meta.toString()));
         row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // 右侧列：分数在上，排名做成醒目徽标贴在分数下面（教务 pm 字段，没给就不显示）。
+        LinearLayout right = Ui.linear(activity, true);
+        right.setGravity(Gravity.END);
         if (grade.hasNumericScore()) {
             TextView score = Ui.bold(activity, String.valueOf(grade.score), 27, scoreColor(grade.score));
             score.setGravity(Gravity.END);
-            row.addView(score);
+            right.addView(score);
         } else {
             // 等级制成绩按教务原文显示，不换算成分数。
             TextView score = Ui.bold(activity, grade.scoreDisplay(), 22, Ui.MUTED);
             score.setGravity(Gravity.END);
-            row.addView(score);
+            right.addView(score);
         }
+        if (!TextUtils.isEmpty(grade.rank)) {
+            TextView rankPill = Ui.pill(activity, "排名 " + grade.rank, Ui.ACCENT, Ui.WHITE);
+            rankPill.setTextSize(13);
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pillLp.setMargins(0, Ui.dp(activity, 6), 0, 0);
+            right.addView(rankPill, pillLp);
+        }
+        row.addView(right);
         card.addView(row);
         if (grade.hasNumericScore()) {
             ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
