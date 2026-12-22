@@ -85,4 +85,79 @@ public class TimesTest {
         String text = Times.format(new Date(moment(2026, 12, 7, 9, 0)).getTime(), "yyyy-MM-dd");
         assertEquals("2026-12-07", text);
     }
+
+    /* ---------------- 考试状态机与结束时刻（1.9.55） ---------------- */
+
+    @Test
+    public void endMomentTakesRangeEnd() {
+        assertEquals(moment(2026, 12, 7, 11, 0),
+                Times.parseExamEndMoment("2026-12-07", "09:00~11:00"));
+        assertEquals(moment(2026, 12, 7, 16, 0),
+                Times.parseExamEndMoment("", "2026-12-07 14:00-16:00"));
+        assertEquals(moment(2026, 1, 5, 10, 5),
+                Times.parseExamEndMoment("2026/1/5", "8:05~10:05"));
+    }
+
+    @Test
+    public void endMomentMissingWhenNoRange() {
+        // 单一时刻/无时间/纯日期都没有区间终点，返回 0 交给默认时长兜底，不编造。
+        assertEquals(0, Times.parseExamEndMoment("2026-12-07", "09:00"));
+        assertEquals(0, Times.parseExamEndMoment("2026-12-07", ""));
+        assertEquals(0, Times.parseExamEndMoment("", ""));
+        assertEquals(0, Times.parseExamEndMoment("待定", "详见通知"));
+    }
+
+    @Test
+    public void examStateFlipsExactlyAtStartAndEnd() {
+        long start = moment(2026, 12, 18, 19, 0);
+        long end = moment(2026, 12, 18, 21, 0);
+        assertEquals(Times.EXAM_UPCOMING, Times.examState(start, end, start - 1));
+        assertEquals(Times.EXAM_ONGOING, Times.examState(start, end, start));
+        assertEquals(Times.EXAM_ONGOING, Times.examState(start, end, end - 1));
+        assertEquals(Times.EXAM_ENDED, Times.examState(start, end, end));
+        assertEquals(Times.EXAM_ENDED, Times.examState(start, end, end + 1));
+    }
+
+    @Test
+    public void examStateUsesDefaultDurationWhenEndUnknown() {
+        long start = moment(2026, 12, 18, 19, 0);
+        // 没给结束时刻：开赛后 1 小时仍考试中，3 小时后已结束。
+        assertEquals(Times.EXAM_ONGOING, Times.examState(start, 0, start + 3600_000L));
+        assertEquals(Times.EXAM_ENDED, Times.examState(start, 0, start + 3 * 3600_000L));
+        assertEquals(Times.EXAM_ENDED, Times.examState(0, 0, start));
+    }
+
+    @Test
+    public void countdownCountsCalendarDays() {
+        // 日历日语义：今晚 23 点到明早 1 点的考试也算「明天」（1 天），不按满 24 小时。
+        long today23 = moment(2026, 12, 13, 23, 0);
+        assertEquals(1, Times.examCountdownDays(moment(2026, 12, 14, 1, 0), today23));
+        assertEquals(0, Times.examCountdownDays(moment(2026, 12, 13, 8, 0), today23));
+        assertEquals(5, Times.examCountdownDays(moment(2026, 12, 18, 19, 0), moment(2026, 12, 13, 8, 0)));
+        assertTrue(Times.examCountdownDays(moment(2026, 12, 12, 9, 0), today23) < 0);
+        assertEquals(0, Times.examCountdownDays(0, today23));
+    }
+
+    @Test
+    public void nextStatusFlipPicksEarliestBoundary() {
+        long now = moment(2026, 12, 13, 20, 0);
+        long start = moment(2026, 12, 14, 9, 0);
+        long end = moment(2026, 12, 14, 11, 0);
+        // 开考比午夜远？不：午夜 00:00 先于明早 9 点，翻转点是午夜。
+        assertEquals(moment(2026, 12, 14, 0, 0), Times.nextStatusFlip(now, new long[]{start}, new long[]{end}));
+        // 开考在午夜前：翻转点是开考时刻。
+        long soon = moment(2026, 12, 13, 22, 0);
+        assertEquals(soon, Times.nextStatusFlip(now, new long[]{soon}, new long[]{0}));
+        // 正在考：翻转点是结束时刻（含默认时长兜底）。
+        long during = moment(2026, 12, 13, 20, 30);
+        assertEquals(moment(2026, 12, 13, 22, 30),
+                Times.nextStatusFlip(during, new long[]{moment(2026, 12, 13, 20, 30)}, new long[]{0}));
+        // 全部结束：只剩午夜（倒数天数仍要翻页）。
+        long past = moment(2026, 12, 10, 9, 0);
+        assertEquals(moment(2026, 12, 14, 0, 0),
+                Times.nextStatusFlip(now, new long[]{past}, new long[]{0}));
+        // 空表也有午夜翻转；null 安全。
+        assertEquals(moment(2026, 12, 14, 0, 0), Times.nextStatusFlip(now, new long[0], new long[0]));
+        assertEquals(moment(2026, 12, 14, 0, 0), Times.nextStatusFlip(now, null, null));
+    }
 }

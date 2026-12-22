@@ -1181,13 +1181,17 @@ public class Repository {
             long time = o.optLong("examTime", o.optLong("time", 0L));
             if (time <= 0) time = parseDateTime(first(o, "kssj", "ksrq", "examDate", "date"));
             if (time <= 0) continue;
-            result.add(new Models.Exam("remote_exam_" + i,
+            Models.Exam exam = new Models.Exam("remote_exam_" + i,
                     first(o, "kcmc", "courseName", "name"),
                     first(o, "ksmc", "examType", "type"),
                     time,
                     first(o, "skdd", "ksdd", "room", "cdmc"),
                     first(o, "zwh", "seat"),
-                    first(o, "bz", "note", "")));
+                    first(o, "bz", "note", ""));
+            // kssj 若是 "09:00~11:00" 这样的时段文本，把终点解析出来；给的是毫秒则没有区间，返回 0。
+            exam.endMillis = Times.parseExamEndMoment(first(o, "ksrq", "examDate", "date"),
+                    first(o, "kssj", "kskssj", ""));
+            result.add(exam);
         }
         return result;
     }
@@ -1304,7 +1308,8 @@ public class Repository {
             JSONObject o = new JSONObject();
             try {
                 o.put("id", e.id).put("course", e.course).put("type", e.type)
-                        .put("time", e.timeMillis).put("room", e.room).put("seat", e.seat).put("note", e.note);
+                        .put("time", e.timeMillis).put("end", e.endMillis)
+                        .put("room", e.room).put("seat", e.seat).put("note", e.note);
                 arr.put(o);
             } catch (Exception ignored) { }
         }
@@ -1373,9 +1378,11 @@ public class Repository {
             JSONArray arr = new JSONArray(cache.getString("exams", "[]"));
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                result.add(new Models.Exam(o.optString("id", "remote_" + i), o.optString("course"),
+                Models.Exam exam = new Models.Exam(o.optString("id", "remote_" + i), o.optString("course"),
                         o.optString("type"), o.optLong("time", 0), o.optString("room"),
-                        o.optString("seat"), o.optString("note")));
+                        o.optString("seat"), o.optString("note"));
+                exam.endMillis = o.optLong("end", 0); // 旧缓存没有该字段时为 0，状态判定走默认时长
+                result.add(exam);
             }
         } catch (Exception ignored) { }
         return result;

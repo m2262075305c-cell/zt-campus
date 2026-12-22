@@ -1,6 +1,7 @@
 package cn.ztu.campus.data;
 
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
@@ -18,6 +19,76 @@ public final class Times {
     public static int daysUntil(long millis) {
         long diff = millis - System.currentTimeMillis();
         return (int) Math.ceil(diff / 86400000.0);
+    }
+
+    /* ---------------- 考试状态机（纯逻辑，全部可单测） ---------------- */
+
+    /** 考试状态：未开始。 */
+    public static final int EXAM_UPCOMING = 0;
+    /** 考试状态：正在考试时间内。 */
+    public static final int EXAM_ONGOING = 1;
+    /** 考试状态：已经结束。 */
+    public static final int EXAM_ENDED = 2;
+
+    /** 教务没给结束时刻时的默认考试时长（2 小时，教务排考惯例；仅用于状态判定，不展示为数据）。 */
+    public static final long DEFAULT_EXAM_DURATION_MS = 2 * 3600 * 1000L;
+
+    /**
+     * 考试结束时刻：教务给了时段区间（"09:00~11:00"）就用区间终点；
+     * 没给就按开考 + 默认 2 小时兜底，保证「已结束」能及时翻出来。
+     */
+    public static long examEndMillis(long startMillis, long parsedEndMillis) {
+        if (startMillis <= 0) return 0;
+        return parsedEndMillis > startMillis ? parsedEndMillis : startMillis + DEFAULT_EXAM_DURATION_MS;
+    }
+
+    /** 考试状态：开考瞬间进入「考试中」，结束瞬间立刻「已结束」，不看日历日、不等教务同步。 */
+    public static int examState(long startMillis, long parsedEndMillis, long nowMillis) {
+        if (startMillis <= 0) return EXAM_ENDED;
+        if (nowMillis < startMillis) return EXAM_UPCOMING;
+        if (nowMillis < examEndMillis(startMillis, parsedEndMillis)) return EXAM_ONGOING;
+        return EXAM_ENDED;
+    }
+
+    /**
+     * 倒数天数按日历日算：今天考 = 0，明天考 = 1，跨午夜即变。
+     * 与 daysUntil 的「满 24 小时才算一天」不同——倒数牌翻页应该发生在午夜，
+     * 而不是开考时刻往前数的同一时刻，用户看到的天数才符合直觉。
+     */
+    public static int examCountdownDays(long startMillis, long nowMillis) {
+        if (startMillis <= 0) return 0;
+        return (int) ((midnight(startMillis) - midnight(nowMillis)) / 86400000L);
+    }
+
+    /**
+     * 下一个状态翻转点：最近的开考时刻、结束时刻、或下一个午夜（倒数天数变化）。
+     * 页面据此挂一次性定时器，到点自动刷新；没有翻转点返回 0。
+     */
+    public static long nextStatusFlip(long nowMillis, long[] starts, long[] ends) {
+        long next = Long.MAX_VALUE;
+        if (starts != null) {
+            for (int i = 0; i < starts.length; i++) {
+                long s = starts[i];
+                if (s <= 0) continue;
+                if (s > nowMillis) next = Math.min(next, s);
+                long e = examEndMillis(s, ends == null || i >= ends.length ? 0 : ends[i]);
+                if (e > nowMillis) next = Math.min(next, e);
+            }
+        }
+        long mid = midnight(nowMillis) + 86400000L;
+        if (mid > nowMillis) next = Math.min(next, mid);
+        return next == Long.MAX_VALUE ? 0 : next;
+    }
+
+    /** 当天 00:00 的时间戳（本地时区）。 */
+    private static long midnight(long millis) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(millis);
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
     }
 
     public static String format(long millis, String pattern) {
@@ -66,6 +137,38 @@ public final class Times {
         long midnight = parseDateTime(day, false);
         if (midnight <= 0) return 0;
         return midnight + minuteOfDay * 60000L;
+    }
+
+    /**
+     * 解析考试结束时刻：kssj 常是时段区间（"09:00~11:00" / "2026-12-07 09:00-11:00"），
+     * 取第二段 HH:mm 作结束。只给了单一时刻就返回 0——调用方用默认时长兜底，不编造结束时间。
+     */
+    public static long parseExamEndMoment(String dateText, String clockText) {
+        String date = dateText == null ? "" : dateText.trim().replace('/', '-').replace('T', ' ');
+        String clock = clockText == null ? "" : clockText.trim().replace('/', '-').replace('T', ' ');
+        String day = firstDatePart(date);
+        if (day.isEmpty()) day = firstDatePart(clock);
+        if (day.isEmpty()) return 0;
+        int minuteOfDay = secondMinuteOfDay(clock);
+        if (minuteOfDay < 0) minuteOfDay = secondMinuteOfDay(date);
+        if (minuteOfDay < 0) return 0;
+        long midnight = parseDateTime(day, false);
+        if (midnight <= 0) return 0;
+        return midnight + minuteOfDay * 60000L;
+    }
+
+    /** 从任意文本里截出第二段 HH:mm（时段区间的终点）；没有返回 -1。 */
+    private static int secondMinuteOfDay(String text) {
+        if (text == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d{1,2}):(\\d{2})")
+                .matcher(text);
+        if (!m.find()) return -1;
+        if (!m.find()) return -1;
+        int hour = Integer.parseInt(m.group(1));
+        int minute = Integer.parseInt(m.group(2));
+        if (hour > 23 || minute > 59) return -1;
+        return hour * 60 + minute;
     }
 
     /** 从任意文本里截出第一段 yyyy-MM-dd；没有返回空串。 */

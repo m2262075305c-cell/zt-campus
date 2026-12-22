@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,6 +46,9 @@ public class ExamPage implements Page {
     private RefreshLayout refresh;
     private ScrollView contentScroll;
     private Models.Exam pendingExam;
+    /** 状态自动翻转定时器：开考/结束/跨午夜到点自动重绘，不用等教务同步。 */
+    private final Handler tickHandler = new Handler(Looper.getMainLooper());
+    private Runnable tickRunnable;
 
     public ExamPage(MainActivity activity, Repository repository) {
         this.activity = activity;
@@ -95,9 +100,13 @@ public class ExamPage implements Page {
         if (exams.isEmpty()) {
             list.addView(emptyState());
         } else {
+            long now = System.currentTimeMillis();
             Models.Exam next = null;
             for (Models.Exam exam : exams) {
-                if (Times.daysUntil(exam.timeMillis) >= 0) { next = exam; break; }
+                if (Times.examState(exam.timeMillis, exam.endMillis, now) != Times.EXAM_ENDED) {
+                    next = exam;
+                    break;
+                }
             }
             if (next != null) list.addView(nextExam(next));
             list.addView(reminderPanel(exams));
@@ -112,8 +121,31 @@ public class ExamPage implements Page {
             note.setPadding(0, Ui.dp(activity, 10), 0, 0);
             list.addView(note);
         }
+        scheduleStatusTick(exams);
         main.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return main;
+    }
+
+    /**
+     * 挂一个一次性定时器：在最近的开考/结束/跨午夜时刻自动重绘本页，
+     * 「N 天后」「考试中」「已结束」全部按本机时钟即时翻转，与教务是否同步无关。
+     * 页面不可见时不做事（下次 onShow 会重算），避免后台白白刷新。
+     */
+    private void scheduleStatusTick(List<Models.Exam> exams) {
+        if (tickRunnable != null) tickHandler.removeCallbacks(tickRunnable);
+        long now = System.currentTimeMillis();
+        long[] starts = new long[exams.size()];
+        long[] ends = new long[exams.size()];
+        for (int i = 0; i < exams.size(); i++) {
+            starts[i] = exams.get(i).timeMillis;
+            ends[i] = exams.get(i).endMillis;
+        }
+        long flip = Times.nextStatusFlip(now, starts, ends);
+        if (flip <= 0) return;
+        tickRunnable = () -> {
+            if (root != null && root.isShown()) onShow();
+        };
+        tickHandler.postDelayed(tickRunnable, flip - now + 1000);
     }
 
     /**
@@ -164,9 +196,13 @@ public class ExamPage implements Page {
         testRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
         TextView testVoice = Ui.outlineButton(activity, "试听播报");
         testVoice.setOnClickListener(v -> {
+            long now = System.currentTimeMillis();
             Models.Exam upcoming = null;
             for (Models.Exam exam : exams) {
-                if (Times.daysUntil(exam.timeMillis) >= 0) { upcoming = exam; break; }
+                if (Times.examState(exam.timeMillis, exam.endMillis, now) == Times.EXAM_UPCOMING) {
+                    upcoming = exam;
+                    break;
+                }
             }
             String text = upcoming == null
                     ? ExamSpeech.testSpeech()
@@ -295,19 +331,40 @@ public class ExamPage implements Page {
         LinearLayout card = Ui.linear(activity, true);
         card.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20));
         card.setBackground(Ui.brandBackground(activity, 20));
-        card.addView(Ui.text(activity, "距离下一场考试", 13, Ui.withAlpha(Ui.WHITE, 200)));
+        long now = System.currentTimeMillis();
+        int state = Times.examState(exam.timeMillis, exam.endMillis, now);
         LinearLayout row = Ui.linear(activity, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int days = Math.max(0, Times.daysUntil(exam.timeMillis));
-        row.addView(Ui.bold(activity, String.valueOf(days), 46, Ui.WHITE));
-        TextView unit = Ui.text(activity, " 天", 18, Ui.WHITE);
-        unit.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 18), 0, 0);
-        row.addView(unit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (state == Times.EXAM_ONGOING) {
+            card.addView(Ui.text(activity, "正在进行", 13, Ui.withAlpha(Ui.WHITE, 200)));
+            row.addView(Ui.bold(activity, "考试中", 40, Ui.WHITE));
+            // 配重：把右侧课程胶囊推到行尾，与其它分支对齐。
+            row.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        } else {
+            card.addView(Ui.text(activity, "距离下一场考试", 13, Ui.withAlpha(Ui.WHITE, 200)));
+            int days = Times.examCountdownDays(exam.timeMillis, now);
+            if (days <= 0) {
+                row.addView(Ui.bold(activity, "今天", 40, Ui.WHITE));
+                TextView when = Ui.text(activity, " " + Times.format(exam.timeMillis, "HH:mm") + " 开考",
+                        16, Ui.WHITE);
+                when.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 14), 0, 0);
+                row.addView(when, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            } else {
+                row.addView(Ui.bold(activity, String.valueOf(days), 46, Ui.WHITE));
+                TextView unit = Ui.text(activity, " 天", 18, Ui.WHITE);
+                unit.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 18), 0, 0);
+                row.addView(unit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
+        }
         row.addView(Ui.pill(activity, exam.course, Ui.withAlpha(Ui.WHITE, 35), Ui.WHITE));
         card.addView(row);
         String place = (exam.room == null || exam.room.trim().isEmpty()) ? "地点待定" : exam.room;
-        card.addView(Ui.text(activity, Times.formatExamTime(exam.timeMillis) + " · " + place,
-                13, Ui.withAlpha(Ui.WHITE, 215)));
+        String line = Times.formatExamTime(exam.timeMillis) + " · " + place;
+        if (state == Times.EXAM_ONGOING) {
+            line = Times.formatExamTime(exam.timeMillis) + " 开考 · 预计 "
+                    + Times.format(Times.examEndMillis(exam.timeMillis, exam.endMillis), "HH:mm") + " 结束 · " + place;
+        }
+        card.addView(Ui.text(activity, line, 13, Ui.withAlpha(Ui.WHITE, 215)));
         return card;
     }
 
@@ -329,10 +386,22 @@ public class ExamPage implements Page {
         info.addView(Ui.bold(activity, exam.course, 16, Ui.TEXT));
         info.addView(Ui.caption(activity, exam.type));
         top.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        int days = Times.daysUntil(exam.timeMillis);
-        int badgeColor = days < 0 ? Ui.MUTED : days <= 7 ? Ui.RED : Ui.PRIMARY;
-        top.addView(Ui.pill(activity, days >= 0 ? days + "天后" : "已结束",
-                Ui.withAlpha(badgeColor, 22), badgeColor));
+        long now = System.currentTimeMillis();
+        int state = Times.examState(exam.timeMillis, exam.endMillis, now);
+        String badgeText;
+        int badgeColor;
+        if (state == Times.EXAM_ENDED) {
+            badgeText = "已结束";
+            badgeColor = Ui.MUTED;
+        } else if (state == Times.EXAM_ONGOING) {
+            badgeText = "考试中";
+            badgeColor = Ui.RED;
+        } else {
+            int days = Times.examCountdownDays(exam.timeMillis, now);
+            badgeText = days <= 0 ? "今天" : days + "天后";
+            badgeColor = days <= 7 ? Ui.RED : Ui.PRIMARY;
+        }
+        top.addView(Ui.pill(activity, badgeText, Ui.withAlpha(badgeColor, 22), badgeColor));
         card.addView(top);
         card.addView(Ui.space(activity, 12));
 
@@ -351,7 +420,8 @@ public class ExamPage implements Page {
                 ? Ui.button(activity, "✓ 已设置" + leadCaption(lead) + "提醒")
                 : Ui.outlineButton(activity, "＋ " + leadCaption(lead) + "提醒我");
         remind.setOnClickListener(v -> toggleReminder(exam));
-        if (days < 0) {
+        // 开考之后再设提醒没有意义：进行中与已结束都禁用。
+        if (state != Times.EXAM_UPCOMING) {
             remind.setEnabled(false);
             remind.setAlpha(0.5f);
         }

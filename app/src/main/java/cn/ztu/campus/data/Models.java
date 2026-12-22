@@ -204,6 +204,8 @@ public final class Models {
         public String room;
         public String seat;
         public String note;
+        /** 考试结束时刻（从教务时段区间解析）；0 = 教务没给，状态判定走 Times.examEndMillis 默认时长。 */
+        public long endMillis;
 
         public Exam(String id, String course, String type, long timeMillis, String room, String seat, String note) {
             this.id = id;

@@ -490,6 +490,8 @@ public class GradesPage implements Page {
             meta.append(" · 学分绩 ").append(String.format(Locale.CHINA, "%.2f", cardCreditPoint));
         }
         if (!TextUtils.isEmpty(grade.examType)) meta.append(" · ").append(grade.examType);
+        // 排名（教务 pm 字段）直接上卡片，不再只藏在详情弹窗里；没给就不显示。
+        if (!TextUtils.isEmpty(grade.rank)) meta.append(" · 排名 ").append(grade.rank);
         info.addView(Ui.caption(activity, meta.toString()));
         row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (grade.hasNumericScore()) {

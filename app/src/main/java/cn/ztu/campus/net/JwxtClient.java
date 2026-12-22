@@ -472,10 +472,22 @@ public final class JwxtClient {
                 String seat = pick(o, "zwh", "zw", "seat");
                 String note = pick(o, "bz", "ksbz");
                 String id = "jwxt_exam_" + course + "_" + time;
-                result.add(new Models.Exam(id, course, type, time, room, seat, note));
+                Models.Exam exam = new Models.Exam(id, course, type, time, room, seat, note);
+                exam.endMillis = examEndOf(o);
+                result.add(exam);
             }
         } catch (Exception ignored) { }
         return result;
+    }
+
+    /**
+     * 考试结束时刻：kssj 常带时段区间（"09:00~11:00"），终点由 Times.parseExamEndMoment 解析；
+     * 教务没给区间就返回 0，状态判定走默认时长（Times.examEndMillis），不编造结束时间。
+     */
+    private static long examEndOf(JSONObject o) {
+        String date = pick(o, "ksrq", "ksdate", "rq", "examDate", "date");
+        String clock = pick(o, "kssj", "kskssj", "startTime", "sksj", "examTime");
+        return Times.parseExamEndMoment(date, clock);
     }
 
     /**
@@ -1240,7 +1252,7 @@ public final class JwxtClient {
             }
             if (rows.size() < 2) continue;
 
-            int nameCol = -1, creditCol = -1, scoreCol = -1, typeCol = -1, pointCol = -1, examCol = -1;
+            int nameCol = -1, creditCol = -1, scoreCol = -1, typeCol = -1, pointCol = -1, examCol = -1, rankCol = -1;
             for (int i = 0; i < rows.size() && nameCol < 0; i++) {
                 List<String> head = rows.get(i);
                 for (int c = 0; c < head.size(); c++) {
@@ -1251,6 +1263,7 @@ public final class JwxtClient {
                     if (typeCol < 0 && (h.contains("性质") || h.contains("类别"))) typeCol = c;
                     if (pointCol < 0 && h.contains("绩点")) pointCol = c;
                     if (examCol < 0 && (h.contains("考核") || h.contains("考试方式"))) examCol = c;
+                    if (rankCol < 0 && h.contains("排名")) rankCol = c;
                 }
                 if (nameCol >= 0) {
                     rows = rows.subList(i + 1, rows.size());
@@ -1291,6 +1304,8 @@ public final class JwxtClient {
                         } catch (Exception ignored) { }
                     }
                 }
+                // 排名原样保留（可能是 "3" 也可能是 "3/45"），不做数值清洗。
+                if (rankCol >= 0 && cells.size() > rankCol) grade.rank = cells.get(rankCol).trim();
                 result.add(grade);
             }
             if (!result.isEmpty()) return result;
