@@ -130,6 +130,69 @@ public class YuketangHomeworkTest {
         assertTrue(YuketangHomework.fromJson("broken").isEmpty());
     }
 
+    // 2026-12-23 长江雨课堂实盘格式：成功字段是 errcode/errmsg，时间戳是 13 位毫秒，
+    // type 19 的 content 不下发 is_assessed；type 5 是试卷/测验形式的作业。
+    private static final String COURSES_ERRCODE = "{\"errcode\":0,\"errmsg\":\"Success\",\"data\":{\"list\":["
+            + "{\"name\":\"周五 班\",\"classroom_id\":26770181,"
+            + "\"course\":{\"id\":3700272,\"name\":\"2026年秋 艺术鉴赏\"}}"
+            + "]}}";
+
+    private static final String LOGS_ERRCODE_MS = "{\"errcode\":0,\"errmsg\":\"Success\",\"data\":{"
+            + "\"activities\":["
+            + "{\"type\":19,\"id\":36563738,\"title\":\"第四次作业\",\"create_time\":1797255160000,"
+            + "\"content\":{\"leaf_id\":52706373,\"score_d\":1797609599000}},"
+            + "{\"type\":5,\"id\":35400634,\"title\":\"马原第四次作业\",\"create_time\":1793607550000,"
+            + "\"deadline\":1798678800000,\"problem_count\":72,\"progress\":72},"
+            + "{\"type\":5,\"id\":35602719,\"title\":\"期末测试\",\"create_time\":1794194840000,"
+            + "\"deadline\":0,\"problem_count\":40,\"progress\":40},"
+            + "{\"type\":5,\"id\":36322264,\"title\":\"英语听写2\",\"create_time\":1796342492000,"
+            + "\"deadline\":1797639300000,\"problem_count\":10,\"progress\":3},"
+            + "{\"type\":14,\"id\":35110252,\"title\":\"PPT-10书法艺术\",\"create_time\":1792737026000}"
+            + "],\"has_more\":false}}";
+
+    @Test
+    public void parseCoursesReadsErrcodeFormat() {
+        List<YuketangHomework.Course> courses = YuketangHomework.parseCourses(COURSES_ERRCODE);
+        assertEquals(1, courses.size());
+        assertEquals("26770181", courses.get(0).classroomId);
+        assertEquals("3700272", courses.get(0).courseId);
+        assertEquals("2026年秋 艺术鉴赏", courses.get(0).name);
+    }
+
+    @Test
+    public void parseLogsReadsErrcodeMillisAndQuiz() {
+        List<YuketangHomework> items = YuketangHomework.parseLogs(
+                LOGS_ERRCODE_MS, "25176137", "马克思主义基本原理");
+        // type 19 作业 + type 5 有截止的 2 条试卷；无截止的试卷和课件被排除。
+        assertEquals(3, items.size());
+        YuketangHomework hw = items.get(0);
+        assertEquals("36563738", hw.id);
+        assertEquals("第四次作业", hw.title);
+        assertEquals(1797609599000L, hw.deadlineMillis); // 毫秒原样保留
+        assertEquals(1797255160000L, hw.publishMillis);
+        assertEquals(YuketangHomework.KIND_HOMEWORK, hw.kind);
+        assertFalse(hw.submitted); // is_assessed 没下发时不猜
+        YuketangHomework quizDone = items.get(1);
+        assertEquals(YuketangHomework.KIND_QUIZ, quizDone.kind);
+        assertEquals(1798678800000L, quizDone.deadlineMillis);
+        assertTrue(quizDone.submitted); // progress == problem_count
+        YuketangHomework quizOpen = items.get(2);
+        assertEquals("36322264", quizOpen.id);
+        assertFalse(quizOpen.submitted); // progress 3/10
+        assertFalse(YuketangHomework.hasMore(LOGS_ERRCODE_MS));
+    }
+
+    @Test
+    public void jsonRoundTripKeepsKind() {
+        List<YuketangHomework> items = new ArrayList<>();
+        YuketangHomework quiz = hw("q1", "测验Q", 1798678800000L, false);
+        quiz.kind = YuketangHomework.KIND_QUIZ;
+        items.add(quiz);
+        List<YuketangHomework> back = YuketangHomework.fromJson(YuketangHomework.toJson(items));
+        assertEquals(1, back.size());
+        assertEquals(YuketangHomework.KIND_QUIZ, back.get(0).kind);
+    }
+
     private static YuketangHomework hw(String id, String title, long deadline, boolean submitted) {
         YuketangHomework hw = new YuketangHomework();
         hw.id = id;

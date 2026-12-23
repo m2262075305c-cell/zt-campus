@@ -46,8 +46,8 @@ public final class YuketangHomeworkClient {
             return result;
         }
         YuketangHttp http = session.http();
-        YuketangHttp.Response coursesResp = http.get("/v2/api/web/courses/list?identity=2", null);
-        if (coursesResp.isUnauthenticated()) {
+        YuketangHttp.Response coursesResp = http.getWeb("/v2/api/web/courses/list?identity=2");
+        if (isAuthError(coursesResp)) {
             result.unauthenticated = true;
             result.message = "雨课堂登录已失效，请重新登录";
             return result;
@@ -55,7 +55,7 @@ public final class YuketangHomeworkClient {
         List<YuketangHomework.Course> courses = YuketangHomework.parseCourses(coursesResp.raw);
         if (courses.isEmpty()) {
             // 区分「真没课」与「接口失败」：业务码非 0 一律视为失败，不覆盖旧缓存。
-            if (!coursesResp.isBusinessOk()) {
+            if (!coursesResp.isWebBusinessOk()) {
                 result.message = coursesResp.message().isEmpty() ? "课程列表获取失败" : coursesResp.message();
                 return result;
             }
@@ -67,14 +67,14 @@ public final class YuketangHomeworkClient {
         long now = System.currentTimeMillis();
         for (YuketangHomework.Course course : courses) {
             for (int page = 0; page < MAX_PAGES; page++) {
-                YuketangHttp.Response logs = http.get("/v2/api/web/logs/learn/" + course.classroomId
-                        + "?actype=-1&page=" + page + "&offset=" + PAGE_SIZE + "&sort=-1", null);
-                if (logs.isUnauthenticated()) {
+                YuketangHttp.Response logs = http.getWeb("/v2/api/web/logs/learn/" + course.classroomId
+                        + "?actype=-1&page=" + page + "&offset=" + PAGE_SIZE + "&sort=-1");
+                if (isAuthError(logs)) {
                     result.unauthenticated = true;
                     result.message = "雨课堂登录已失效，请重新登录";
                     return result;
                 }
-                if (!logs.isBusinessOk()) break; // 单课失败跳过，不影响其它课
+                if (!logs.isWebBusinessOk()) break; // 单课失败跳过，不影响其它课
                 result.items.addAll(YuketangHomework.parseLogs(logs.raw, course.classroomId, course.name));
                 if (!YuketangHomework.hasMore(logs.raw)) break;
             }
@@ -82,6 +82,17 @@ public final class YuketangHomeworkClient {
         result.ok = true;
         persist(context, result, now);
         return result;
+    }
+
+    /** 会话失效判定：业务码 50000（UNAUTHENTICATED）或 401/403。 */
+    private static boolean isAuthError(YuketangHttp.Response response) {
+        if (response.isUnauthenticated()) return true;
+        if (response.status == 401 || response.status == 403) return true;
+        if (response.json != null) {
+            int code = response.json.optInt("code", 0);
+            return code == 401 || code == 403;
+        }
+        return false;
     }
 
     /** 成功同步后落盘并重排作业提醒闹钟。 */

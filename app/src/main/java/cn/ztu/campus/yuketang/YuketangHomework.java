@@ -20,17 +20,32 @@ import java.util.Map;
  *       每项 {@code classroom_id}、{@code name}（班级名）、{@code course.{id,name}}。</li>
  *   <li>课程日志 {@code /v2/api/web/logs/learn/{classroom_id}?actype=-1&page={p}&offset={n}&sort=-1}
  *       → {@code data.activities[]}，{@code type == 19} 是作业；
- *       {@code content.leaf_id}、{@code content.score_d}（截止时间，<b>epoch 秒</b>）、
- *       {@code content.is_assessed}（已交）；{@code data.has_more} 控制翻页，
+ *       {@code content.leaf_id}、{@code content.score_d}（截止时间，<b>epoch 毫秒</b>，
+ *       参考项目文档说是秒，2026-12-23 长江雨课堂实盘是 13 位毫秒，解析时两种都认）、
+ *       {@code content.is_assessed}（已交，<b>长江雨课堂实盘可能不下发这个字段</b>，
+ *       不下发时提交状态按未知处理，不猜）；{@code data.has_more} 控制翻页，
  *       注意 {@code offset} 是每页条数不是跳过数。</li>
+ *   <li>{@code type == 5} 是试卷/测验形式的作业（如「马原第四次作业」），
+ *       截止时间在 {@code deadline}（epoch 毫秒，0=没设），
+ *       交卷状态用 {@code progress >= problem_count} 判定。</li>
  * </ul>
  * 失败语义：雨课堂用 HTTP 200 + code!=0 表示失败，解析层只认 code==0，
  * 拿不到数据返回空列表，绝不伪造。
+ * 注意：/v2/api/web/* 网页端接口的成功字段是 {@code errcode:0}/{@code errmsg}，
+ * App 端 /api/v3/* 才是 {@code code:0}/{@code msg}（2026-12-23 真机实盘确认），
+ * 解析时两种都认。
  */
 public final class YuketangHomework {
 
     /** 课程日志里「作业」的活动类型。 */
     public static final int TYPE_HOMEWORK = 19;
+    /** 课程日志里「试卷/测验形式的作业」的活动类型。 */
+    public static final int TYPE_QUIZ = 5;
+
+    /** 作业形态：普通作业。 */
+    public static final String KIND_HOMEWORK = "homework";
+    /** 作业形态：试卷/测验。 */
+    public static final String KIND_QUIZ = "quiz";
 
     /** 紧急度：已截止。 */
     public static final int URGENCY_OVERDUE = 0;
@@ -63,14 +78,16 @@ public final class YuketangHomework {
     public long deadlineMillis;
     /** 发布时间（毫秒）。 */
     public long publishMillis;
-    /** 是否已交（雨课堂 is_assessed 口径）。 */
+    /** 是否已交（雨课堂 is_assessed 口径；接口不下发该字段时保持 false，不猜）。 */
     public boolean submitted;
+    /** 形态：{@link #KIND_HOMEWORK} 或 {@link #KIND_QUIZ}。 */
+    public String kind = KIND_HOMEWORK;
 
     /** 解析课程列表响应；非业务成功或无数据返回空列表。 */
     public static List<Course> parseCourses(String raw) {
         List<Course> courses = new ArrayList<>();
         JSONObject json = parse(raw);
-        if (json == null || json.optInt("code", -1) != 0) return courses;
+        if (json == null || !isOk(json)) return courses;
         JSONObject data = json.optJSONObject("data");
         JSONArray list = data == null ? null : data.optJSONArray("list");
         if (list == null) return courses;
@@ -95,7 +112,7 @@ public final class YuketangHomework {
     /** 课程日志是否还有下一页。 */
     public static boolean hasMore(String raw) {
         JSONObject json = parse(raw);
-        if (json == null || json.optInt("code", -1) != 0) return false;
+        if (json == null || !isOk(json)) return false;
         JSONObject data = json.optJSONObject("data");
         return data != null && data.optBoolean("has_more", false);
     }
@@ -109,31 +126,50 @@ public final class YuketangHomework {
     public static List<YuketangHomework> parseLogs(String raw, String classroomId, String courseName) {
         List<YuketangHomework> items = new ArrayList<>();
         JSONObject json = parse(raw);
-        if (json == null || json.optInt("code", -1) != 0) return items;
+        if (json == null || !isOk(json)) return items;
         JSONObject data = json.optJSONObject("data");
         JSONArray activities = data == null ? null : data.optJSONArray("activities");
         if (activities == null) return items;
         for (int i = 0; i < activities.length(); i++) {
             JSONObject row = activities.optJSONObject(i);
-            if (row == null || row.optInt("type", -1) != TYPE_HOMEWORK) continue;
+            if (row == null) continue;
+            int type = row.optInt("type", -1);
+            if (type != TYPE_HOMEWORK && type != TYPE_QUIZ) continue;
             YuketangHomework hw = new YuketangHomework();
             hw.classroomId = classroomId == null ? "" : classroomId;
             hw.courseName = courseName == null ? "" : courseName;
             hw.id = row.optString("id", "").trim();
             hw.title = stripHtml(row.optString("title", "")).trim();
-            if (hw.title.isEmpty()) hw.title = "未命名作业";
-            hw.publishMillis = row.optLong("create_time", 0L) * 1000L;
-            JSONObject content = row.optJSONObject("content");
-            if (content != null) {
-                // score_d 是 epoch 秒；0 或缺省视为没设截止。
-                hw.deadlineMillis = content.optLong("score_d", 0L) * 1000L;
-                hw.submitted = content.optBoolean("is_assessed", false);
-                if (hw.id.isEmpty()) hw.id = content.optString("leaf_id", "").trim();
+            if (type == TYPE_QUIZ) {
+                // 试卷/测验：只收设了截止时间的（没截止的不存在「提醒」对象）。
+                hw.deadlineMillis = toMillis(row.optLong("deadline", 0L));
+                if (hw.deadlineMillis <= 0L) continue;
+                hw.kind = KIND_QUIZ;
+                long problemCount = row.optLong("problem_count", 0L);
+                hw.submitted = problemCount > 0L
+                        && row.optLong("progress", 0L) >= problemCount;
+                if (hw.title.isEmpty()) hw.title = "未命名试卷";
+            } else {
+                if (hw.title.isEmpty()) hw.title = "未命名作业";
+                JSONObject content = row.optJSONObject("content");
+                if (content != null) {
+                    // score_d 实盘是 13 位毫秒（文档说是秒），两种都认；0 或缺省视为没设截止。
+                    hw.deadlineMillis = toMillis(content.optLong("score_d", 0L));
+                    hw.submitted = content.optBoolean("is_assessed", false);
+                    if (hw.id.isEmpty()) hw.id = content.optString("leaf_id", "").trim();
+                }
             }
+            hw.publishMillis = toMillis(row.optLong("create_time", 0L));
             if (hw.id.isEmpty()) hw.id = hw.classroomId + "|" + hw.title + "|" + hw.deadlineMillis;
             items.add(hw);
         }
         return items;
+    }
+
+    /** 时间戳转毫秒：参考文档说秒、实盘是毫秒，按位数两种都认。 */
+    static long toMillis(long epoch) {
+        if (epoch <= 0L) return 0L;
+        return epoch < 1000000000000L ? epoch * 1000L : epoch;
     }
 
     /** 紧急度分级（参考 Rain-Classroom 插件阈值：>24h 安全、<24h 警告、<3h 紧急）。 */
@@ -227,6 +263,7 @@ public final class YuketangHomework {
                     o.put("ddl", hw.deadlineMillis);
                     o.put("pub", hw.publishMillis);
                     o.put("done", hw.submitted);
+                    o.put("kind", hw.kind);
                 } catch (Exception ignored) {
                     // org.json put 基本不抛；防御性忽略
                 }
@@ -253,12 +290,20 @@ public final class YuketangHomework {
                 hw.deadlineMillis = o.optLong("ddl", 0L);
                 hw.publishMillis = o.optLong("pub", 0L);
                 hw.submitted = o.optBoolean("done", false);
+                hw.kind = o.optString("kind", KIND_HOMEWORK);
                 if (!hw.id.isEmpty()) items.add(hw);
             }
         } catch (Exception ignored) {
             // 缓存损坏返回空列表，下次同步重建
         }
         return items;
+    }
+
+    /** 业务成功判定：网页端 errcode==0，App 端 code==0，两种都认。 */
+    static boolean isOk(JSONObject json) {
+        if (json == null) return false;
+        if (json.has("errcode")) return json.optInt("errcode", -1) == 0;
+        return json.optInt("code", -1) == 0;
     }
 
     private static JSONObject parse(String raw) {

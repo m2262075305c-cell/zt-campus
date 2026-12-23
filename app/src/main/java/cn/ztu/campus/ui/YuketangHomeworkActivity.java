@@ -159,6 +159,10 @@ public final class YuketangHomeworkActivity extends Activity {
         info.addView(Ui.bold(this, hw.title, 15, Ui.TEXT));
         StringBuilder meta = new StringBuilder();
         if (!hw.courseName.isEmpty()) meta.append(hw.courseName);
+        if (YuketangHomework.KIND_QUIZ.equals(hw.kind)) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append("试卷/测验");
+        }
         if (hw.deadlineMillis > 0L) {
             if (meta.length() > 0) meta.append(" · ");
             meta.append(YuketangHomework.formatDeadline(hw.deadlineMillis)).append(" 截止");

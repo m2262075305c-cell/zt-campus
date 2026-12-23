@@ -56,6 +56,13 @@ public final class YuketangHttp {
             return json != null && json.optInt("code", -1) == YuketangProtocol.CODE_OK;
         }
 
+        /** 网页端接口（/v2/api/web/*）的成功判定：成功字段是 errcode==0（App 端才是 code==0），两种都认。 */
+        public boolean isWebBusinessOk() {
+            if (json == null) return false;
+            if (json.has("errcode")) return json.optInt("errcode", -1) == YuketangProtocol.CODE_OK;
+            return json.optInt("code", -1) == YuketangProtocol.CODE_OK;
+        }
+
         public boolean isUnauthenticated() {
             return json != null && json.optInt("code", 0) == YuketangProtocol.CODE_UNAUTHENTICATED;
         }
@@ -63,6 +70,7 @@ public final class YuketangHttp {
         public String message() {
             if (json != null) {
                 String msg = json.optString("msg", "");
+                if (msg.isEmpty()) msg = json.optString("errmsg", "");
                 if (!msg.isEmpty() && !"null".equals(msg)) return msg;
             }
             if (!isNetworkOk()) return "HTTP " + status;
@@ -110,6 +118,18 @@ public final class YuketangHttp {
         return request("GET", path, null, authorization, null);
     }
 
+    /**
+     * 网页端接口 GET（/v2/api/web/*、/mooc-api/*、/c27/*）。
+     *
+     * <p>比 {@link #get} 多带三个网页端请求头：{@code xtbz: ykt}（/mooc-api 与 /c27
+     * 缺了直接报 40000「XTBZ IS REQUIRED」）、从 csrftoken cookie 取值的
+     * {@code x-csrftoken}、以及指向网页版首页的 Referer。
+     * 依据：yuketang-ddl-helper 的 API_RESEARCH 与 ScriptCat 长江雨课堂抓取助手。
+     */
+    public Response getWeb(String path) {
+        return request("GET", path, null, null, null, false, "", TIMEOUT_MS, true);
+    }
+
     /** 带 Authorization 的业务 POST。 */
     public Response post(String path, JSONObject body, String authorization) {
         return request("POST", path, body == null ? null : body.toString(), authorization, null);
@@ -150,6 +170,13 @@ public final class YuketangHttp {
     private Response request(String method, String path, String body,
                              String authorization, String referer, boolean appHeaders,
                              String deviceId, int readTimeoutMs) {
+        return request(method, path, body, authorization, referer,
+                appHeaders, deviceId, readTimeoutMs, false);
+    }
+
+    private Response request(String method, String path, String body,
+                             String authorization, String referer, boolean appHeaders,
+                             String deviceId, int readTimeoutMs, boolean webHeaders) {
         String urlString = "https://" + domain + (path.startsWith("/") ? path : "/" + path);
         HttpURLConnection conn = null;
         try {
@@ -178,6 +205,13 @@ public final class YuketangHttp {
                 conn.setRequestProperty("isphysicaldevice", "true");
                 conn.setRequestProperty("xtbz", "ykt");
                 conn.setRequestProperty("x-client", "app");
+            }
+            if (webHeaders) {
+                // 网页端接口的固定请求头（见 getWeb 注释）。
+                conn.setRequestProperty("xtbz", "ykt");
+                String csrfGet = jar.csrfToken();
+                if (!csrfGet.isEmpty()) conn.setRequestProperty("x-csrftoken", csrfGet);
+                conn.setRequestProperty("Referer", "https://" + domain + "/v2/web/index");
             }
 
             String cookie = jar.header();

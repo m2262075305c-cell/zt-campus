@@ -112,6 +112,7 @@ public final class CampusServicesActivity extends Activity {
         services.add(new Service("学习", "成绩查询", "按学期查看成绩、GPA 与分布", "↗", "tab_grades", "成绩 分数 绩点"));
         services.add(new Service("学习", "考试安排", "考试时间、地点与本地提醒", "◷", "tab_exam", "考试 考场 提醒"));
         services.add(new Service("学习", "学业概况", "GPA、课程修读门数与学分统计", "学", "academic", "学业 学分 GPA"));
+        services.add(new Service("学习", "雨课堂作业", "雨课堂作业列表与截止提醒", "课", "ykthomework", "雨课堂 作业 截止 提醒"));
         for (JwxtFeatures.Feature feature : JwxtFeatures.all()) {
             services.add(new Service("教务服务", feature.title, feature.summary,
                     glyph(feature.code), "jwxt:" + feature.code,
@@ -242,6 +243,8 @@ public final class CampusServicesActivity extends Activity {
             startActivity(new Intent(this, ElectricActivity.class));
         } else if ("contacts".equals(action)) {
             startActivity(new Intent(this, ContactsActivity.class));
+        } else if ("ykthomework".equals(action)) {
+            startActivity(new Intent(this, YuketangHomeworkActivity.class));
         } else if ("teachers".equals(action)) {
             startActivity(new Intent(this, CourseTeachersActivity.class));
         } else if ("cas".equals(action)) {
