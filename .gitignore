@@ -52,3 +52,5 @@ docs/screenshots-archive/
 .DS_Store
 Thumbs.db
 desktop.ini
+# 图标草稿（AI 生图产物，不进仓库）
+assets/icon-draft/
