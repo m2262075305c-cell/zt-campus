@@ -12,7 +12,8 @@ import cn.ztu.campus.reminder.HomeworkReminderHelper;
  * 雨课堂作业拉取：课程列表 → 逐课学习日志 → 汇总作业（type 19）。
  *
  * <p>只读接口，不产生任何写操作。雨课堂会话独立于学校统一身份认证，
- * 必须先在本 App 的雨课堂页登录过（{@link YuketangSession#hasCookie()}）。
+ * 必须先在 App 内登录过雨课堂（{@link YuketangSession#hasCookie()}），
+ * 作业页内嵌登录（YuketangLoginHelper）与隐藏的雨课堂页共用同一份会话。
  */
 public final class YuketangHomeworkClient {
 
@@ -42,7 +43,7 @@ public final class YuketangHomeworkClient {
         YuketangSession session = new YuketangSession(context);
         if (!session.hasCookie()) {
             result.unauthenticated = true;
-            result.message = "请先在雨课堂页登录";
+            result.message = "请先登录雨课堂";
             return result;
         }
         YuketangHttp http = session.http();

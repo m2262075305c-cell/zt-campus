@@ -28,6 +28,10 @@ import cn.ztu.campus.yuketang.YuketangSession;
  *
  * <p>数据来自雨课堂只读接口（课程列表 + 学习日志），不伪造：
  * 会话失效、接口失败都如实显示，拿不到的作业不会出现。
+ *
+ * <p>未登录或会话失效时，本页内嵌雨课堂登录（{@link YuketangLoginHelper}，
+ * 扫码 / 验证码 / 密码三种方式），登录成功自动同步作业；
+ * 隐藏的签到功能（雨课堂页）不受影响，也不从本页暴露入口。
  */
 public final class YuketangHomeworkActivity extends Activity {
 
@@ -36,6 +40,7 @@ public final class YuketangHomeworkActivity extends Activity {
     private LinearLayout content;
     private TextView statusText;
     private boolean busy;
+    private YuketangLoginHelper loginHelper;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -73,14 +78,45 @@ public final class YuketangHomeworkActivity extends Activity {
         content = Ui.linear(this, true);
         body.addView(content);
 
+        loginHelper = new YuketangLoginHelper(this, new YuketangLoginHelper.Callback() {
+            @Override
+            public void onStatus(String text) {
+                setStatus(text);
+            }
+
+            @Override
+            public void onLoginSuccess() {
+                setStatus("登录成功");
+                renderCached();
+                sync(true);
+            }
+        });
+
         renderCached();
         sync(false);
     }
 
     @Override
     protected void onDestroy() {
+        loginHelper.destroy();
         worker.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode,
+                                    android.content.Intent data) {
+        if (loginHelper != null
+                && loginHelper.onActivityResult(requestCode, resultCode, data)) return;
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        if (loginHelper != null
+                && loginHelper.onRequestPermissionsResult(requestCode, grantResults)) return;
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     /** 先展示缓存，避免白屏；再决定是否联网刷新。 */
@@ -93,8 +129,14 @@ public final class YuketangHomeworkActivity extends Activity {
                 setStatus("上次更新 " + new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(syncAt)));
             }
         } else if (!new YuketangSession(this).hasCookie()) {
-            renderEmpty("还没登录雨课堂", "先到「雨课堂」页登录一次，回来就能看到作业并开启截止提醒。");
+            renderLogin();
         }
+    }
+
+    /** 未登录 / 会话失效：内嵌登录卡片，登录成功自动同步。 */
+    private void renderLogin() {
+        content.removeAllViews();
+        content.addView(loginHelper.loginCard(), cardParams());
     }
 
     private void sync(boolean manual) {
@@ -107,9 +149,11 @@ public final class YuketangHomeworkActivity extends Activity {
                 busy = false;
                 if (!result.ok) {
                     setStatus(result.message);
-                    if (YuketangHomeworkClient.cached(this).isEmpty()) {
-                        renderEmpty(result.unauthenticated ? "雨课堂登录已失效" : "同步失败",
-                                result.message);
+                    if (result.unauthenticated) {
+                        // 未登录/会话失效必须给登录入口，即使有缓存也不能只晾着旧数据。
+                        renderLogin();
+                    } else if (YuketangHomeworkClient.cached(this).isEmpty()) {
+                        renderEmpty("同步失败", result.message);
                     }
                     return;
                 }
