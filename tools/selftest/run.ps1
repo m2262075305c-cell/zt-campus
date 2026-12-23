@@ -1,5 +1,5 @@
-# 数据层回归测试：JUnit 4，直接跑在 JDK 上，不依赖 Gradle 测试执行器。
-# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\selftest\run.ps1
+﻿# 鏁版嵁灞傚洖褰掓祴璇曪細JUnit 4锛岀洿鎺ヨ窇鍦?JDK 涓婏紝涓嶄緷璧?Gradle 娴嬭瘯鎵ц鍣ㄣ€?
+# 鐢ㄦ硶锛歱owershell -NoProfile -ExecutionPolicy Bypass -File tools\selftest\run.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $jdk  = Join-Path $root ".tools\jdk17\jdk-17.0.21.1+2\bin"
@@ -8,7 +8,7 @@ $java  = Join-Path $jdk "java.exe"
 $javac = Join-Path $jdk "javac.exe"
 
 $libs = Join-Path $root "tools\selftest\libs"
-# json 是 Android 运行时自带的 org.json，纯 JVM 下要自己带一份才能测 JSON 解析规则。
+# json 鏄?Android 杩愯鏃惰嚜甯︾殑 org.json锛岀函 JVM 涓嬭鑷繁甯︿竴浠芥墠鑳芥祴 JSON 瑙ｆ瀽瑙勫垯銆?
 $cp = @((Join-Path $libs "junit-4.13.2.jar"), (Join-Path $libs "hamcrest-core-1.3.jar"), (Join-Path $libs "json-20231013.jar")) -join ";"
 
 $src = Join-Path $root "app\src\main\java\cn\ztu\campus\data"
@@ -52,6 +52,7 @@ $sources = @(
     (Join-Path $src "..\yuketang\YuketangCheckinPolicy.java"),
     (Join-Path $src "..\yuketang\YuketangQrRoute.java"),
     (Join-Path $src "..\yuketang\YuketangLoginPolicy.java"),
+    (Join-Path $src "..\yuketang\YuketangHomework.java"),
     (Join-Path $src "..\electric\ElectricProtocol.java"),
     (Join-Path $src "..\electric\ElectricBalance.java"),
     (Join-Path $src "..\electric\ElectricRecord.java"),
@@ -76,6 +77,7 @@ $sources = @(
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangCheckinPolicyTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangQrRouteTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangLoginPolicyTest.java"),
+    (Join-Path $root "app\src\test\java\cn\ztu\campus\data\YuketangHomeworkTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\ElectricBalanceTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\ElectricScreenParserTest.java"),
     (Join-Path $root "app\src\test\java\cn\ztu\campus\data\ElectricDingTalkLinkTest.java"),
@@ -118,5 +120,5 @@ $sources = @(
 & $javac -encoding UTF-8 -cp $cp -d $out $sources
 if ($LASTEXITCODE -ne 0) { Write-Host "COMPILE FAILED"; exit 1 }
 
-& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.update.UpdateDisplayPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest cn.ztu.campus.data.YuketangQrRouteTest cn.ztu.campus.data.YuketangLoginPolicyTest cn.ztu.campus.data.ElectricBalanceTest cn.ztu.campus.data.ElectricScreenParserTest cn.ztu.campus.data.ElectricDingTalkLinkTest cn.ztu.campus.data.LiquidGlassPhysicsTest cn.ztu.campus.data.GlassSpringTest cn.ztu.campus.data.GlassComponentPhysicsTest cn.ztu.campus.data.CampusAppsTest cn.ztu.campus.data.EduNoticeTest cn.ztu.campus.data.SessionRenewalPolicyTest cn.ztu.campus.data.ExamSpeechTest cn.ztu.campus.data.VoiceSpeechTest cn.ztu.campus.data.LoginInputPolicyTest cn.ztu.campus.data.JwxtSyncPolicyTest cn.ztu.campus.data.HomeServiceUsageTest cn.ztu.campus.widget.ScheduleWidgetModelTest
+& $java -cp "$out;$cp" org.junit.runner.JUnitCore cn.ztu.campus.data.ModelsTest cn.ztu.campus.data.CourseConflictTest cn.ztu.campus.data.IcsFolderTest cn.ztu.campus.data.SheetLayoutTest cn.ztu.campus.data.NewsBucketPolicyTest cn.ztu.campus.data.TermPolicyTest cn.ztu.campus.data.GradeFilterPolicyTest cn.ztu.campus.data.JwxtLoginPolicyTest cn.ztu.campus.data.GradeSummaryPolicyTest cn.ztu.campus.data.QrCodeParserTest cn.ztu.campus.data.HotWaterPolicyTest cn.ztu.campus.data.RechargePolicyTest cn.ztu.campus.data.HotWaterRepositoryTest cn.ztu.campus.data.JwxtAcademicParserTest cn.ztu.campus.data.JwxtNativeParsersTest cn.ztu.campus.data.UrlEncodeTest cn.ztu.campus.data.TimesTest cn.ztu.campus.data.SecretMaskTest cn.ztu.campus.data.RedirectPolicyTest cn.ztu.campus.data.SchoolHostPolicyTest cn.ztu.campus.security.SecureStringsTest cn.ztu.campus.security.ProtectionPolicyTest cn.ztu.campus.security.DexDigestTest cn.ztu.campus.security.ReleaseManifestLogicTest cn.ztu.campus.update.UpdateCheckerTest cn.ztu.campus.update.DownloadPolicyTest cn.ztu.campus.update.UpdateDisplayPolicyTest cn.ztu.campus.data.YuketangCheckinPolicyTest cn.ztu.campus.data.YuketangQrRouteTest cn.ztu.campus.data.YuketangLoginPolicyTest cn.ztu.campus.data.YuketangHomeworkTest cn.ztu.campus.data.ElectricBalanceTest cn.ztu.campus.data.ElectricScreenParserTest cn.ztu.campus.data.ElectricDingTalkLinkTest cn.ztu.campus.data.LiquidGlassPhysicsTest cn.ztu.campus.data.GlassSpringTest cn.ztu.campus.data.GlassComponentPhysicsTest cn.ztu.campus.data.CampusAppsTest cn.ztu.campus.data.EduNoticeTest cn.ztu.campus.data.SessionRenewalPolicyTest cn.ztu.campus.data.ExamSpeechTest cn.ztu.campus.data.VoiceSpeechTest cn.ztu.campus.data.LoginInputPolicyTest cn.ztu.campus.data.JwxtSyncPolicyTest cn.ztu.campus.data.HomeServiceUsageTest cn.ztu.campus.widget.ScheduleWidgetModelTest
 exit $LASTEXITCODE

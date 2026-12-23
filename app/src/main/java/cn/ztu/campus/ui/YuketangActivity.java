@@ -449,6 +449,19 @@ public final class YuketangActivity extends Activity {
                         + "此时用这个按钮扫描教师端的二维码。二维码 5 分钟过期。"));
         content.addView(actions, cardParams());
 
+        // 作业截止提醒：单独一页，打开自动同步并在临近截止时发系统通知
+        LinearLayout homeworkCard = Ui.card(this);
+        homeworkCard.addView(Ui.bold(this, "作业截止提醒", 16, Ui.TEXT));
+        homeworkCard.addView(Ui.caption(this, "汇总各门课的雨课堂作业，截止前 24 小时与 3 小时各提醒一次。"));
+        TextView openHomework = Ui.outlineButton(this, "查看作业与提醒");
+        openHomework.setOnClickListener(v ->
+                startActivity(new Intent(this, YuketangHomeworkActivity.class)));
+        LinearLayout.LayoutParams homeworkLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        homeworkLp.topMargin = Ui.dp(this, 12);
+        homeworkCard.addView(openHomework, homeworkLp);
+        content.addView(homeworkCard, cardParams());
+
         LinearLayout live = Ui.card(this);
         live.addView(Ui.bold(this, "课堂动态", 16, Ui.TEXT));
         live.addView(Ui.caption(this, "连上课堂后，这里会实时显示课件、发题与签到；发题可直接作答。"));

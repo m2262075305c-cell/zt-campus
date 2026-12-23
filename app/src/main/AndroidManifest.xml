@@ -73,6 +73,10 @@
             android:exported="false"
             android:label="雨课堂安全验证" />
         <activity
+            android:name=".ui.YuketangHomeworkActivity"
+            android:exported="false"
+            android:label="雨课堂作业" />
+        <activity
             android:name=".ui.ElectricActivity"
             android:exported="false"
             android:label="电费" />
@@ -155,6 +159,9 @@
         </receiver>
         <receiver
             android:name=".reminder.ExamReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminder.HomeworkReminderReceiver"
             android:exported="false" />
         <receiver
             android:name=".reminder.BootReceiver"
