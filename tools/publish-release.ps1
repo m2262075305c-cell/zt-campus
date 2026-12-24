@@ -10,11 +10,11 @@ $ErrorActionPreference = 'Stop'
 
 $RepoDir  = 'D:\学习项目\zt-campus'
 $Repo     = 'm2262075305c-cell/zt-campus'
-$Tag      = 'v1.9.50'
-$Apk      = "$RepoDir\artifacts\ZTCampus-1.9.50.apk"
-$NotesMd  = "$RepoDir\docs\RELEASE-1.9.50.md"
-$ApkName  = 'ZTCampus-1.9.50.apk'
-$RelName  = '昭院通 1.9.50'
+$Tag      = 'v1.9.64'
+$Apk      = "$RepoDir\artifacts\ZTCampus-1.9.64.apk"
+$NotesMd  = "$RepoDir\docs\RELEASE-1.9.64.md"
+$ApkName  = 'ZTCampus-1.9.64.apk'
+$RelName  = '昭院通 1.9.64'
 
 if (-not (Test-Path $Apk))     { throw "找不到 APK：$Apk" }
 if (-not (Test-Path $NotesMd)) { throw "找不到发布说明：$NotesMd" }

@@ -9,8 +9,12 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -35,6 +39,7 @@ import cn.ztu.campus.data.Exporter;
 import cn.ztu.campus.data.LocalStore;
 import cn.ztu.campus.data.Models;
 import cn.ztu.campus.data.Repository;
+import cn.ztu.campus.data.ScheduleSwipePolicy;
 import cn.ztu.campus.data.ShareIntent;
 import cn.ztu.campus.data.ShareProvider;
 
@@ -50,7 +55,12 @@ public class SchedulePage implements Page {
     private final LocalStore store;
     private FrameLayout root;
     private RefreshLayout refresh;
+    private ScrollView verticalScroll;
+    private HorizontalScrollView horizontalScroll;
     private int week = -1;
+    private int pendingSlideDir = 0;
+    private int savedScrollY = 0;
+    private int savedScrollX = 0;
     private static final String[] DAYS = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
 
     /** 表格尺寸常量（dp）：左栏节次轴、每天列宽、每节行高、表头高度、格子内边距。 */
@@ -96,8 +106,9 @@ public class SchedulePage implements Page {
         main.addView(semesterBar());
         main.addView(weekBar());
         main.addView(timetable(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        TextView tip = Ui.caption(activity, "点击课程查看详情 · 自定义课程仅保存在本机（上限 "
-                + repository.maxCustomCourses() + " 门，由学校配置）");
+        // 1.9.64：固定两行换行位，避免括号尾巴在任意屏宽下折成「配置）」孤行。
+        TextView tip = Ui.caption(activity, "点击课程查看详情 · 自定义课程仅保存在本机\n自定义课程上限 "
+                + repository.maxCustomCourses() + " 门，由学校配置");
         tip.setGravity(Gravity.CENTER);
         tip.setPadding(0, Ui.dp(activity, 5), 0, Ui.dp(activity, 5));
         main.addView(tip);
@@ -223,7 +234,10 @@ public class SchedulePage implements Page {
         bar.setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), Ui.dp(activity, 8));
         TextView previous = Ui.outlineButton(activity, "‹");
         previous.setContentDescription("上一周");
-        previous.setOnClickListener(v -> changeWeek(week - 1));
+        previous.setOnClickListener(v -> {
+            pendingSlideDir = -1;
+            changeWeek(week - 1);
+        });
         bar.addView(previous);
         boolean viewingCurrentSemester = isCurrentSemester();
         boolean weekKnown = repository.weekKnown();
@@ -240,7 +254,10 @@ public class SchedulePage implements Page {
         bar.addView(current, currentLp);
         TextView next = Ui.outlineButton(activity, "›");
         next.setContentDescription("下一周");
-        next.setOnClickListener(v -> changeWeek(week + 1));
+        next.setOnClickListener(v -> {
+            pendingSlideDir = 1;
+            changeWeek(week + 1);
+        });
         bar.addView(next);
         // 校历缺失时「本周」无从判断：按钮变成「选周」，由用户指定真实教学周。
         TextView today = Ui.text(activity, weekKnown ? "本周" : "选周", 12, Ui.PRIMARY);
@@ -261,6 +278,7 @@ public class SchedulePage implements Page {
         calendar.setGravity(Gravity.CENTER);
         Ui.selectable(calendar);
         bar.addView(calendar);
+        View barRoot = bar;
         if (!weekKnown || !repository.hasTermRange()) {
             LinearLayout wrap = Ui.linear(activity, true);
             wrap.addView(bar);
@@ -270,9 +288,12 @@ public class SchedulePage implements Page {
             note.setGravity(Gravity.CENTER);
             note.setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), Ui.dp(activity, 6));
             wrap.addView(note);
-            return wrap;
+            barRoot = wrap;
         }
-        return bar;
+        // 周次条上直接支持左右轻扫切周，7 天窄屏模式下也能一滑换周。
+        WeekSwipeContainer barWrap = new WeekSwipeContainer(null);
+        barWrap.addContent(barRoot);
+        return barWrap;
     }
 
     /** 选一个真实的开学日期（第 1 周周一所在那周），写进仓库后全校历相关推算都用它。 */
@@ -479,6 +500,11 @@ public class SchedulePage implements Page {
         vertical.setVerticalScrollBarEnabled(false);
         vertical.setFillViewport(false);
         vertical.addView(bodyRow);
+        verticalScroll = vertical;
+        if (savedScrollY > 0) {
+            final int restoreY = savedScrollY;
+            vertical.post(() -> vertical.scrollTo(0, restoreY));
+        }
 
         LinearLayout sheet = Ui.linear(activity, true);
         // 表格容器铺页面底色，和四周留白同色，课程块看起来是浮在同一张纸上。
@@ -492,11 +518,28 @@ public class SchedulePage implements Page {
         horizontal.setFillViewport(true);
         horizontal.addView(sheet, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        horizontalScroll = horizontal;
+        if (savedScrollX > 0) {
+            final int restoreX = savedScrollX;
+            horizontal.post(() -> horizontal.scrollTo(restoreX, 0));
+        }
 
-        FrameLayout wrap = new FrameLayout(activity);
-        wrap.addView(horizontal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        FrameLayout contentLayer = new FrameLayout(activity);
+        contentLayer.addView(horizontal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        if (courses.isEmpty()) wrap.addView(emptyState());
+        if (courses.isEmpty()) contentLayer.addView(emptyState());
+
+        if (pendingSlideDir != 0) {
+            int dir = pendingSlideDir;
+            pendingSlideDir = 0;
+            contentLayer.setTranslationX(dir * Ui.dp(activity, 56));
+            contentLayer.setAlpha(0.55f);
+            contentLayer.animate().translationX(0f).alpha(1f)
+                    .setDuration(190).setInterpolator(new DecelerateInterpolator()).start();
+        }
+
+        WeekSwipeContainer wrap = new WeekSwipeContainer(horizontal);
+        wrap.addContent(contentLayer);
         return wrap;
     }
 
@@ -637,15 +680,143 @@ public class SchedulePage implements Page {
     private void changeWeek(int value) {
         int limit = maxWeeks();
         if (value < 1 || value > limit) {
+            pendingSlideDir = 0;
             Toast.makeText(activity, "本学期教学周为第 1—" + limit + " 周", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (verticalScroll != null) savedScrollY = verticalScroll.getScrollY();
+        if (horizontalScroll != null) savedScrollX = horizontalScroll.getScrollX();
         boolean firstPick = !repository.weekKnown();
         week = value;
         store.putString("schedule_week", String.valueOf(week));
         onShow();
         if (firstPick) Toast.makeText(activity, "已记录你的教学周：第 " + week + " 周",
                 Toast.LENGTH_SHORT).show();
+    }
+
+    /** 课表横向手势翻周容器：边缘触发、跟手阻尼、越界回弹，不抢纵向滚动和课程点击。 */
+    private final class WeekSwipeContainer extends FrameLayout {
+        private final HorizontalScrollView horizontal;
+        private final float touchSlop;
+        private final float minFlingVelocity;
+        private final int thresholdPx;
+        private final int maxDragPx;
+        private View contentView;
+        private VelocityTracker velocityTracker;
+        private float downX;
+        private float downY;
+        private int axis = ScheduleSwipePolicy.AXIS_NONE;
+        private boolean canLeftAtDown;
+        private boolean canRightAtDown;
+
+        WeekSwipeContainer(HorizontalScrollView horizontal) {
+            super(activity);
+            this.horizontal = horizontal;
+            ViewConfiguration vc = ViewConfiguration.get(activity);
+            this.touchSlop = Math.max(vc.getScaledTouchSlop(), Ui.dp(activity, 10));
+            this.minFlingVelocity = Math.max(vc.getScaledMinimumFlingVelocity() * 4f, Ui.dp(activity, 320));
+            this.thresholdPx = Ui.dp(activity, 56);
+            this.maxDragPx = Ui.dp(activity, 48);
+        }
+
+        void addContent(View child) {
+            this.contentView = child;
+            addView(child, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        private void trackMovement(MotionEvent ev) {
+            if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+            velocityTracker.addMovement(ev);
+        }
+
+        private void recycleTracker() {
+            if (velocityTracker != null) {
+                velocityTracker.recycle();
+                velocityTracker = null;
+            }
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    axis = ScheduleSwipePolicy.AXIS_NONE;
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    canLeftAtDown = horizontal != null && horizontal.canScrollHorizontally(-1);
+                    canRightAtDown = horizontal != null && horizontal.canScrollHorizontally(1);
+                    recycleTracker();
+                    trackMovement(ev);
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    trackMovement(ev);
+                    if (axis == ScheduleSwipePolicy.AXIS_VERTICAL) return false;
+                    if (axis == ScheduleSwipePolicy.AXIS_HORIZONTAL) return true;
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    int nextAxis = ScheduleSwipePolicy.decideAxis(dx, dy, touchSlop);
+                    if (nextAxis == ScheduleSwipePolicy.AXIS_HORIZONTAL) {
+                        if (ScheduleSwipePolicy.shouldInterceptHorizontal(dx, canLeftAtDown, canRightAtDown)) {
+                            axis = ScheduleSwipePolicy.AXIS_HORIZONTAL;
+                            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                            return true;
+                        }
+                        axis = ScheduleSwipePolicy.AXIS_VERTICAL;
+                        return false;
+                    } else if (nextAxis == ScheduleSwipePolicy.AXIS_VERTICAL) {
+                        axis = ScheduleSwipePolicy.AXIS_VERTICAL;
+                        return false;
+                    }
+                    return false;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    recycleTracker();
+                    axis = ScheduleSwipePolicy.AXIS_NONE;
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            trackMovement(ev);
+            float dx = ev.getX() - downX;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    if (contentView != null && horizontal != null) {
+                        float tx = ScheduleSwipePolicy.dragOffset(dx, canLeftAtDown, canRightAtDown, maxDragPx);
+                        contentView.setTranslationX(tx);
+                        contentView.setAlpha(1f - Math.min(0.22f, Math.abs(tx) / (maxDragPx * 2.5f)));
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float vx = 0f;
+                    if (velocityTracker != null) {
+                        velocityTracker.computeCurrentVelocity(1000);
+                        vx = velocityTracker.getXVelocity();
+                    }
+                    recycleTracker();
+                    boolean isUp = ev.getActionMasked() == MotionEvent.ACTION_UP;
+                    int delta = isUp ? ScheduleSwipePolicy.decideWeekDelta(
+                            dx, vx, !canLeftAtDown, !canRightAtDown, thresholdPx, minFlingVelocity) : 0;
+                    axis = ScheduleSwipePolicy.AXIS_NONE;
+                    if (delta != 0 && !ScheduleSwipePolicy.isBoundaryBlocked(week, delta, maxWeeks())) {
+                        pendingSlideDir = delta;
+                        changeWeek(week + delta);
+                    } else {
+                        if (contentView != null) {
+                            contentView.animate().translationX(0f).alpha(1f).setDuration(160).start();
+                        }
+                        if (delta != 0) changeWeek(week + delta);
+                    }
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
     }
 
     private void chooseWeek() {

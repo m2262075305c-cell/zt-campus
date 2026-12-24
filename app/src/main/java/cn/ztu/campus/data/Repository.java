@@ -918,6 +918,20 @@ public class Repository {
         return cache.getString("termStart", "");
     }
 
+    /** 学期开始日 00:00 的毫秒时间戳；未同步校历或解析失败返回 0（课前提醒据此按日换算教学周）。 */
+    public long termStartMillis() {
+        String start = termStartText();
+        if (TextUtils.isEmpty(start)) return 0;
+        try {
+            java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA);
+            format.setLenient(false);
+            java.util.Date begin = format.parse(start.trim());
+            return begin == null ? 0 : begin.getTime();
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
     /** 学期结束日期原文 yyyy-MM-dd；没有返回空串。 */
     public String termEndText() {
         return cache.getString("termEnd", "");

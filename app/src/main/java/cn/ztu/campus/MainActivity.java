@@ -404,6 +404,13 @@ public class MainActivity extends Activity {
                     cn.ztu.campus.reminder.ReminderHelper.rescheduleAll(getApplicationContext(),
                             repository.getExams());
                 } catch (Exception ignored) { }
+                // 课前提醒同样按最新课表重排今明两天（课表可能刚被同步改写）。
+                try {
+                    cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(getApplicationContext());
+                } catch (Exception ignored) { }
+                try {
+                    cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(getApplicationContext());
+                } catch (Exception ignored) { }
             } catch (Exception ignored) {
                 // 后台刷新失败不影响使用，界面上仍是上次缓存。
                 // B-9：失败也写 2 分钟短 TTL，弱网下不再每次启动都全量重拉。
@@ -469,6 +476,12 @@ public class MainActivity extends Activity {
             try {
                 cn.ztu.campus.reminder.ReminderHelper.rescheduleAll(getApplicationContext(),
                         repository.getExams());
+            } catch (Exception ignored) { }
+            try {
+                cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(getApplicationContext());
+            } catch (Exception ignored) { }
+            try {
+                cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(getApplicationContext());
             } catch (Exception ignored) { }
             final String text = summary;
             cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(this);

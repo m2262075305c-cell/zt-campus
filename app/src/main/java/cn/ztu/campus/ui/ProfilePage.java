@@ -70,6 +70,10 @@ public class ProfilePage implements Page {
         preferences.addView(Ui.divider(activity));
         preferences.addView(switchRow("显示周末课程", "在课表中展示周六、周日", "show_weekend", true));
         preferences.addView(Ui.divider(activity));
+        preferences.addView(courseReminderRow());
+        preferences.addView(Ui.divider(activity));
+        preferences.addView(classProgressRow());
+        preferences.addView(Ui.divider(activity));
         preferences.addView(actionRow("系统通知设置", "管理考试提醒与通知权限", this::openNotificationSettings));
         main.addView(preferences);
 
@@ -252,6 +256,70 @@ public class ProfilePage implements Page {
         toggle.setOnCheckedChangeListener((button, checked) -> {
             Ui.setDynamicIslandEnabled(activity, checked);
             GlassToast.show(activity, checked ? "已开启首页灵动状态条" : "已关闭首页灵动状态条");
+        });
+        row.addView(toggle);
+        return row;
+    }
+
+    /**
+     * 课前提醒开关（1.9.64）：开课前 15 分钟弹系统通知，只排今明两天的课。
+     * 关闭时把已排的闹钟一并撤掉；开启时立刻按当前课表重排。
+     */
+    private View courseReminderRow() {
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
+        LinearLayout text = Ui.linear(activity, true);
+        text.addView(Ui.bold(activity, "课前提醒", 14, Ui.TEXT));
+        text.addView(Ui.caption(activity, "开课前 15 分钟弹通知，按当天课表自动更新"));
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        GlassSwitch toggle = new GlassSwitch(activity);
+        toggle.setContentDescription("课前提醒");
+        toggle.setChecked(cn.ztu.campus.reminder.CourseReminderHelper.isEnabled(activity));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            cn.ztu.campus.reminder.CourseReminderHelper.setEnabled(activity, checked);
+            if (checked) {
+                int armed = cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(activity);
+                GlassToast.show(activity, armed > 0
+                        ? "已开启课前提醒，今明两天共排了 " + armed + " 节"
+                        : "已开启课前提醒（今明没有待上课的课程）");
+            } else {
+                // 关闭要把已排的闹钟一并撤掉，只存状态不撤闹钟就是「关了还响」。
+                cn.ztu.campus.reminder.CourseReminderHelper.cancelAll(activity);
+                GlassToast.show(activity, "已关闭课前提醒");
+            }
+        });
+        row.addView(toggle);
+        return row;
+    }
+
+    /**
+     * 上课进行态开关（1.9.64）：上课期间通知栏常驻「还剩 N 分钟」进度卡，
+     * 倒数由系统 Chronometer 刷新，App 不常驻、不耗电。默认关闭。
+     */
+    private View classProgressRow() {
+        LinearLayout row = Ui.linear(activity, false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10));
+        LinearLayout text = Ui.linear(activity, true);
+        text.addView(Ui.bold(activity, "上课进行态", 14, Ui.TEXT));
+        text.addView(Ui.caption(activity, "上课期间通知栏常驻剩余时间，默认关闭"));
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        GlassSwitch toggle = new GlassSwitch(activity);
+        toggle.setContentDescription("上课进行态");
+        toggle.setChecked(cn.ztu.campus.reminder.ClassProgressHelper.isEnabled(activity));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            cn.ztu.campus.reminder.ClassProgressHelper.setEnabled(activity, checked);
+            if (checked) {
+                int armed = cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(activity);
+                GlassToast.show(activity, armed > 0
+                        ? "已开启上课进行态，今天共排了 " + armed + " 个边界"
+                        : "已开启上课进行态（今天没有进行中的课程）");
+            } else {
+                // 关闭同时撤掉边界闹钟与常驻卡。
+                cn.ztu.campus.reminder.ClassProgressHelper.cancelAll(activity);
+                GlassToast.show(activity, "已关闭上课进行态");
+            }
         });
         row.addView(toggle);
         return row;

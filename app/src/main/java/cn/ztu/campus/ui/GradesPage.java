@@ -238,7 +238,7 @@ public class GradesPage implements Page {
                 // 等级制课程教务仍可能给绩点：这种情况按教务绩点计入 GPA。
                 passed++;
             }
-            if (grade.credit > 0) {
+            if (grade.credit > 0 && (grade.hasSchoolPoint() || grade.hasNumericScore())) {
                 weightedPoints += grade.gradePoint() * grade.credit;
                 pointCredits += grade.credit;
                 if (grade.hasSchoolPoint()) anySchoolPoint = true;
@@ -272,6 +272,27 @@ public class GradesPage implements Page {
         term.setGravity(Gravity.CENTER);
         term.setPadding(0, Ui.dp(activity, 10), 0, 0);
         list.addView(term);
+        java.util.Map<String, List<Models.Grade>> gradesBySemester = new java.util.LinkedHashMap<>();
+        for (String key : semesterKeys) gradesBySemester.put(key, repository.getGrades(key));
+        List<cn.ztu.campus.data.GradeTrendPolicy.Point> trendPoints =
+                cn.ztu.campus.data.GradeTrendPolicy.build(gradesBySemester);
+        if (trendPoints.size() >= 2) {
+            list.addView(Ui.section(activity, "GPA 趋势"));
+            LinearLayout trendCard = Ui.card(activity);
+            boolean estimated = false;
+            for (cn.ztu.campus.data.GradeTrendPolicy.Point point : trendPoints) {
+                estimated |= point.estimated;
+            }
+            trendCard.addView(Ui.caption(activity, trendPoints.size() + " 个学期 · 按学分加权"
+                    + (estimated ? " · 含估算绩点" : " · 教务绩点")));
+            GradeTrendView trendView = new GradeTrendView(activity);
+            trendView.setData(trendPoints, semester);
+            LinearLayout.LayoutParams trendLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 210));
+            trendLp.setMargins(0, Ui.dp(activity, 4), 0, 0);
+            trendCard.addView(trendView, trendLp);
+            list.addView(trendCard);
+        }
         list.addView(sourceNotice());
 
         if (grades.isEmpty()) {

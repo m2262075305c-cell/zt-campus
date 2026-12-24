@@ -30,6 +30,10 @@
 # 两个广播接收器同理（BootReceiver 收开机/改时间，ExamReminderReceiver 收闹钟）。
 -keep public class cn.ztu.campus.reminder.ExamReminderReceiver { *; }
 -keep public class cn.ztu.campus.reminder.BootReceiver { *; }
+# 课前提醒（1.9.64）：系统按 manifest 类名投递闹钟广播。
+-keep public class cn.ztu.campus.reminder.CourseReminderReceiver { *; }
+# 上课进行态（1.9.64）：上课/下课边界闹钟广播。
+-keep public class cn.ztu.campus.reminder.ClassProgressReceiver { *; }
 # 桌面课表由 launcher/AppWidgetManager 按 manifest 类名实例化。
 -keep public class cn.ztu.campus.widget.ScheduleWidgetProvider { *; }
 # 教务会话保活由系统按 manifest 类名实例化 JobService。
@@ -134,3 +138,18 @@
 # 反射实例化 reader），所以这些实现类不能被改名/删除，否则运行期解不出码。
 -keep class com.google.zxing.** { *; }
 -dontwarn com.google.zxing.**
+
+# ---- Gson（1.9.64）----
+# Gson 内部对字段做反射读写；库自身类名与成员不能被混淆。
+# 若未来用 Gson 映射数据模型，对应模型类需再加 -keepclassmembers <fields>，
+# 参照上方 Models$* 的写法，避免 SharedPreferences 里的字段名被混淆后读不回。
+-keep class com.google.gson.** { *; }
+-dontwarn com.google.gson.**
+
+# ---- Java-WebSocket + slf4j-api（1.9.64）----
+# WebSocket 客户端为反射自由的事件回调设计，但库内部有按名字查找的握手/草案类，
+# 与 zxing 同理整包保留；slf4j-api 无绑定实现时静默（NOP），保留 API 面即可。
+-keep class org.java_websocket.** { *; }
+-dontwarn org.java_websocket.**
+-keep class org.slf4j.** { *; }
+-dontwarn org.slf4j.**

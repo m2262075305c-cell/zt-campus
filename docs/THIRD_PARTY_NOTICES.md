@@ -8,6 +8,9 @@
 |---|---|---|---|---|
 | ZXing Core | 3.5.3 | `app/libs/zxing-core-3.5.3.jar`（Maven Central 下载后随仓库分发） | **Apache License 2.0** | 二维码解码（扫码绑定热水设备） |
 | 支付宝 Android SDK | 15.8.42 | `app/libs/alipaysdk-android-15.8.42.aar`（Maven Central 官方构件） | 支付宝 SDK 服务条款 | 热水账户 App Pay 充值 |
+| Gson | 2.11.0 | `app/libs/gson-2.11.0.jar`（Maven Central 构件随仓库分发） | **Apache License 2.0** | JSON 序列化/流式解析（1.9.64 起可供新代码使用） |
+| Java-WebSocket | 1.5.7 | `app/libs/Java-WebSocket-1.5.7.jar`（Maven Central 构件随仓库分发） | **MIT** | RFC6455 WebSocket 客户端（雨课堂课堂长连接，1.9.64 起） |
+| slf4j-api | 1.7.36 | `app/libs/slf4j-api-1.7.36.jar`（Maven Central 构件随仓库分发） | **MIT** | Java-WebSocket 的日志门面依赖；无绑定实现时静默（NOP），不引入日志框架 |
 
 **不引入 AndroidX / Kotlin / Flutter**：相机取帧用系统 `Camera2` + `ImageReader` 自己实现，
 不使用 `androidx.camera`。ZXing 只用到 `MultiFormatReader` / `HybridBinarizer` /

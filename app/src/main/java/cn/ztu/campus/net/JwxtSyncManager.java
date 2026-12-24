@@ -138,6 +138,10 @@ public final class JwxtSyncManager {
             try {
                 new Repository(app).cacheMeta("教务后台同步 · " + result.message);
                 ReminderHelper.rescheduleAll(app, new Repository(app).getExams());
+                // 课前提醒也随新课表重排今明两天。
+                cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(app);
+                // 上课进行态随新课表重排今天的边界。
+                cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(app);
             } catch (Throwable ignored) { }
             ScheduleWidgetProvider.updateAll(app);
             if (JwxtClient.hasSession()) {

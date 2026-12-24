@@ -2,10 +2,17 @@ package cn.ztu.campus.yuketang;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.drafts.Draft_6455;
+import org.java_websocket.handshake.ServerHandshake;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import cn.ztu.campus.security.SecureStrings;
 
@@ -53,10 +60,11 @@ public final class LessonSocket implements AutoCloseable {
     private final YklLesson lesson;
     private final Listener listener;
 
-    private volatile MiniWebSocket socket;
+    private volatile WebSocketClient socket;
     private volatile String presentationId = "";
     private volatile int pageIndex = 0;
     private volatile boolean closing;
+    private final AtomicBoolean disconnectNotified = new AtomicBoolean();
 
     public LessonSocket(YuketangHttp http, YklLesson lesson, Listener listener) {
         this.http = http;
@@ -73,7 +81,7 @@ public final class LessonSocket implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        MiniWebSocket ws = socket;
+        WebSocketClient ws = socket;
         return ws != null && ws.isOpen() && !closing;
     }
 
@@ -83,12 +91,14 @@ public final class LessonSocket implements AutoCloseable {
             listener.onDisconnected("未签到，无法连接课堂");
             return;
         }
-        final MiniWebSocket[] holder = new MiniWebSocket[1];
         URI uri = URI.create("wss://" + http.domain() + SecureStrings.s(61));
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("User-Agent", YuketangProtocol.UA);
+        headers.put("Origin", "https://" + http.domain());
 
-        final MiniWebSocket ws = new MiniWebSocket(uri, new MiniWebSocket.Listener() {
+        final WebSocketClient ws = new WebSocketClient(uri, new Draft_6455(), headers, 15000) {
             @Override
-            public void onOpen() {
+            public void onOpen(ServerHandshake handshake) {
                 JSONObject hello = new JSONObject();
                 try {
                     hello.put("op", "hello");
@@ -96,12 +106,12 @@ public final class LessonSocket implements AutoCloseable {
                     hello.put("role", "student");
                     hello.put("auth", lesson.lessonToken);
                     hello.put("lessonid", lesson.lessonId);
-                    MiniWebSocket self = holder[0];
-                    if (self != null) self.sendText(hello.toString());
+                    send(hello.toString());
                 } catch (Exception ignored) {
-                    // 心跳失败由读超时兜底
+                    notifyDisconnected("课堂 hello 发送失败");
+                    return;
                 }
-                listener.onConnected();
+                if (!closing) listener.onConnected();
             }
 
             @Override
@@ -110,34 +120,57 @@ public final class LessonSocket implements AutoCloseable {
             }
 
             @Override
-            public void onClosed(int code, String reason) {
+            public void onClose(int code, String reason, boolean remote) {
                 if (closing) return;
-                listener.onDisconnected(reason == null || reason.isEmpty()
+                notifyDisconnected(reason == null || reason.isEmpty()
                         ? "连接已关闭（" + code + "）" : reason);
             }
-        });
 
-        holder[0] = ws;
+            @Override
+            public void onError(Exception exc) {
+                if (closing) return;
+                notifyDisconnected("连接失败：" + (exc == null
+                        ? "未知错误" : exc.getClass().getSimpleName()));
+            }
+        };
+        ws.setConnectionLostTimeout(90);
         this.socket = ws;
         try {
-            ws.connect();
+            boolean connected = ws.connectBlocking(15, TimeUnit.SECONDS);
+            if (!connected) notifyDisconnected("连接失败：握手超时");
+        } catch (InterruptedException exc) {
+            Thread.currentThread().interrupt();
+            notifyDisconnected("连接已中断");
         } catch (Exception exc) {
-            listener.onDisconnected("连接失败：" + exc.getClass().getSimpleName());
+            notifyDisconnected("连接失败：" + exc.getClass().getSimpleName());
         }
     }
 
     /** 发送心跳，保持连接活着的低成本方式。 */
     public void ping() {
-        MiniWebSocket ws = socket;
-        if (ws != null) ws.sendPing();
+        WebSocketClient ws = socket;
+        if (ws != null && ws.isOpen() && !closing) {
+            try {
+                ws.sendPing();
+            } catch (RuntimeException ignored) {
+                // 心跳失败交给连接丢失超时处理
+            }
+        }
     }
 
     @Override
     public void close() {
+        if (closing) return;
         closing = true;
-        MiniWebSocket ws = socket;
-        if (ws != null) ws.close();
+        WebSocketClient ws = socket;
         socket = null;
+        if (ws != null) ws.close();
+    }
+
+    private void notifyDisconnected(String reason) {
+        if (!closing && disconnectNotified.compareAndSet(false, true)) {
+            listener.onDisconnected(reason);
+        }
     }
 
     // ------------------------------------------------------------------

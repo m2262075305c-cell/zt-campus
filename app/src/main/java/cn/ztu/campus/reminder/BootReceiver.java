@@ -19,6 +19,14 @@ public class BootReceiver extends BroadcastReceiver {
         // 统一走 ReminderHelper.rescheduleAll：只排「用户开启 + 考试未开始 + 触发点未过」的，
         // 并按当前提前量重新计算触发时刻，不会留下旧提前量的闹钟。
         ReminderHelper.rescheduleAll(context, new Repository(context).getExams());
+        // 课前提醒：只读本地课表缓存重排今明两天，不在开机广播里联网。
+        try {
+            CourseReminderHelper.rescheduleUpcoming(context);
+        } catch (Throwable ignored) { }
+        // 上课进行态：同样只读缓存重排今天的上课/下课边界。
+        try {
+            ClassProgressHelper.rescheduleToday(context);
+        } catch (Throwable ignored) { }
         // 雨课堂作业提醒同样按本地缓存恢复（只读缓存，不在开机广播里联网）。
         HomeworkReminderHelper.rescheduleAll(context,
                 cn.ztu.campus.yuketang.YuketangHomeworkClient.cached(context));

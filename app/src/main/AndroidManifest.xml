@@ -164,6 +164,12 @@
             android:name=".reminder.HomeworkReminderReceiver"
             android:exported="false" />
         <receiver
+            android:name=".reminder.CourseReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminder.ClassProgressReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".reminder.BootReceiver"
             android:exported="false">
             <intent-filter>

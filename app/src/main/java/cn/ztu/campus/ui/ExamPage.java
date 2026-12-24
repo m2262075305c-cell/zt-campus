@@ -179,22 +179,15 @@ public class ExamPage implements Page {
         voiceInfo.addView(Ui.bold(activity, "语音播报", 14, Ui.TEXT));
         voiceInfo.addView(Ui.caption(activity, "提醒触发时用手机自带语音引擎读出考试信息"));
         voiceRow.addView(voiceInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        GlassSwitch voiceToggle = new GlassSwitch(activity);
-        voiceToggle.setContentDescription("语音播报");
-        voiceToggle.setChecked(ReminderHelper.voiceEnabled(activity));
-        voiceToggle.setOnCheckedChangeListener((button, checked) -> {
-            ReminderHelper.setVoiceEnabled(activity, checked);
-            GlassToast.show(activity, checked ? "已开启语音播报" : "已关闭语音播报");
-        });
-        voiceRow.addView(voiceToggle);
-        card.addView(voiceRow);
-
         // 试听：马上念一遍。有即将到来的考试就念最近一场（与真实提醒同一条
         // 文案与发声路径），没有就念测试说明，不虚构考试安排。
-        LinearLayout testRow = Ui.linear(activity, false);
-        testRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        testRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
-        TextView testVoice = Ui.outlineButton(activity, "试听播报");
+        // 1.9.64：试听从独立一行收进语音播报行内，消掉卡片下半段的大片留白。
+        TextView testVoice = Ui.outlineButton(activity, "试听");
+        testVoice.setContentDescription("试听播报");
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        testLp.rightMargin = Ui.dp(activity, 8);
+        voiceRow.addView(testVoice, testLp);
         testVoice.setOnClickListener(v -> {
             long now = System.currentTimeMillis();
             Models.Exam upcoming = null;
@@ -215,8 +208,15 @@ public class ExamPage implements Page {
             ExamSpeaker.speak(activity, text, clips);
             GlassToast.show(activity, "正在播报…");
         });
-        testRow.addView(testVoice);
-        card.addView(testRow);
+        GlassSwitch voiceToggle = new GlassSwitch(activity);
+        voiceToggle.setContentDescription("语音播报");
+        voiceToggle.setChecked(ReminderHelper.voiceEnabled(activity));
+        voiceToggle.setOnCheckedChangeListener((button, checked) -> {
+            ReminderHelper.setVoiceEnabled(activity, checked);
+            GlassToast.show(activity, checked ? "已开启语音播报" : "已关闭语音播报");
+        });
+        voiceRow.addView(voiceToggle);
+        card.addView(voiceRow);
 
         if (!ReminderHelper.canExact(activity)) {
             card.addView(Ui.space(activity, 10));
@@ -372,22 +372,27 @@ public class ExamPage implements Page {
         LinearLayout card = Ui.card(activity);
         LinearLayout top = Ui.linear(activity, false);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        // 状态先算出来：已结束的考试整卡降级（灰日期块 + 降不透明度），
+        // 不再用彩色日期块抢占视觉重心——参考主流课表「已结课灰色弱化」的共识。
+        long now = System.currentTimeMillis();
+        int state = Times.examState(exam.timeMillis, exam.endMillis, now);
+        boolean ended = state == Times.EXAM_ENDED;
+        int dateBg = ended ? Ui.withAlpha(Ui.MUTED, 26) : Ui.courseBg(exam.id.hashCode());
+        int dateFg = ended ? Ui.MUTED : Ui.courseFg(exam.id.hashCode());
         LinearLayout dateBox = Ui.linear(activity, true);
         dateBox.setGravity(Gravity.CENTER);
-        dateBox.setBackground(Ui.round(activity, Ui.courseBg(exam.id.hashCode()), 12));
+        dateBox.setBackground(Ui.round(activity, dateBg, 12));
         Date date = new Date(exam.timeMillis);
         dateBox.addView(Ui.bold(activity, new SimpleDateFormat("dd", Locale.CHINA).format(date), 22,
-                Ui.courseFg(exam.id.hashCode())));
+                dateFg));
         dateBox.addView(Ui.text(activity, new SimpleDateFormat("M月", Locale.CHINA).format(date), 11,
-                Ui.courseFg(exam.id.hashCode())));
+                dateFg));
         top.addView(dateBox, new LinearLayout.LayoutParams(Ui.dp(activity, 58), Ui.dp(activity, 62)));
         LinearLayout info = Ui.linear(activity, true);
         info.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 8), 0);
         info.addView(Ui.bold(activity, exam.course, 16, Ui.TEXT));
         info.addView(Ui.caption(activity, exam.type));
         top.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        long now = System.currentTimeMillis();
-        int state = Times.examState(exam.timeMillis, exam.endMillis, now);
         String badgeText;
         int badgeColor;
         if (state == Times.EXAM_ENDED) {
@@ -426,6 +431,8 @@ public class ExamPage implements Page {
             remind.setAlpha(0.5f);
         }
         card.addView(remind);
+        // 已结束的考试整卡降级：提醒按钮在 0.5 基础上再降，一眼区分「归档」与「待考」。
+        if (ended) card.setAlpha(0.62f);
         return card;
     }
 

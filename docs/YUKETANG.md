@@ -187,8 +187,8 @@ app/src/main/java/cn/ztu/campus/yuketang/
 ├── YuketangSession.java    会话：登录态 + 全部业务接口
 ├── YuketangHttp.java       HTTP 客户端（HttpURLConnection）
 ├── CookieJar.java          cookie 容器
-├── MiniWebSocket.java      WebSocket 客户端（RFC 6455 子集）
-├── LessonSocket.java       课堂实时监听
+├── MiniWebSocket.java      旧版 WebSocket 客户端（保留作历史兼容，不再接入课堂）
+├── LessonSocket.java       课堂实时监听（Java-WebSocket 传输 + 原消息解析）
 ├── YklLesson.java          课堂模型
 ├── YklProblem.java         习题模型 + shapes 兜底
 ├── YklPresentation.java    课件模型
@@ -197,9 +197,9 @@ app/src/main/java/cn/ztu/campus/yuketang/
 
 UI：`app/src/main/java/cn/ztu/campus/ui/YuketangActivity.java`
 
-**为什么自己写 WebSocket**：本工程约定不引三方库（离线可构建、无 AndroidX），
-framework 没有 WebSocket 客户端。`MiniWebSocket` 只实现用到的那部分：
-wss、text 帧、ping/pong/close、分片消息，不做扩展协商。
+**WebSocket 传输（1.9.64 起）**：使用仓库内置的 Java-WebSocket 1.5.7 纯 Java jar，
+保持离线可构建、无 AndroidX。`LessonSocket` 仍负责 hello、课件、翻页、发题与延时事件，
+保留 15 秒握手超时、90 秒连接丢失检测、主动离页关闭及原有回调语义。
 
 **为什么自己写 HTTP**：同理，用 `HttpURLConnection`。没有 OkHttp。
 

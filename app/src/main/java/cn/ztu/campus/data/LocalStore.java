@@ -134,6 +134,11 @@ public class LocalStore {
     public void clearCustomCourses() {
         prefs.edit().remove(key(KEY_COURSES)).apply();
         cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(appContext);
+        // 课前提醒：课表变了要重排，否则已删课程的闹钟会变成幽灵闹钟。
+        try {
+            cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(appContext);
+            cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(appContext);
+        } catch (Throwable ignored) { }
     }
 
     private void saveCourses(List<Models.Course> courses) {
@@ -161,6 +166,11 @@ public class LocalStore {
         prefs.edit().putString(key(KEY_COURSES) + "_backup", previous)
                 .putString(key(KEY_COURSES), array.toString()).apply();
         cn.ztu.campus.widget.ScheduleWidgetProvider.updateAll(appContext);
+        // 课前提醒：新增/删除自定义课程都走到这里，统一重排今明两天的闹钟。
+        try {
+            cn.ztu.campus.reminder.CourseReminderHelper.rescheduleUpcoming(appContext);
+            cn.ztu.campus.reminder.ClassProgressHelper.rescheduleToday(appContext);
+        } catch (Throwable ignored) { }
     }
 
     public Set<String> getReminders() {
